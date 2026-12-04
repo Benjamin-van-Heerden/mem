@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/checkpoint"
 	"github.com/Benjamin-van-Heerden/mem/internal/converge"
@@ -55,15 +56,22 @@ func (a *app) compactHookCommand() *cobra.Command {
 			if user != "" {
 				since, _ = checkpoint.Since(cmd.Context(), c.p, user, git.UserEmail(cmd.Context(), c.p.Root))
 			}
-			writeDigest(out, c, user, since)
+			var finished []work.Spec
+			if user != "" {
+				// The digest never fails, so an unreadable queue only loses the reminder.
+				if q, err := readQueue(cmd.Context(), c.p, user, time.Now()); err == nil {
+					finished = q.finished
+				}
+			}
+			writeDigest(out, c, user, since, finished)
 			return nil
 		},
 	}
 }
 
 // writeDigest prints the shared state after a compaction; since is the user's work since their last work log or
-// completed task.
-func writeDigest(out io.Writer, c catchUp, user string, since checkpoint.Work) {
+// completed task, and finished the user's specs whose tasks are all closed.
+func writeDigest(out io.Writer, c catchUp, user string, since checkpoint.Work, finished []work.Spec) {
 	output.Section(out, "🔄 MEM AFTER COMPACTION")
 	fmt.Fprintln(out, "mem synced this checkout with the shared codebase. The compaction summary holds this session's progress; this is the shared state.")
 	fmt.Fprintln(out)
@@ -83,6 +91,9 @@ func writeDigest(out io.Writer, c catchUp, user string, since checkpoint.Work) {
 		fmt.Fprintln(out, "✔ "+line)
 	}
 	writeWorkDigest(out, c.p, user)
+	if len(finished) > 0 {
+		fmt.Fprintln(out, "Finished specs, still open: "+specNames(finished))
+	}
 	if since.Commits > 0 || since.Files > 0 {
 		fmt.Fprintln(out, "Work log: "+checkpoint.MidTurnLine(since))
 	}
@@ -136,6 +147,9 @@ func writeDigest(out io.Writer, c catchUp, user string, since checkpoint.Work) {
 	}
 	if since.Level() == checkpoint.Due {
 		lines = append(lines, "Write a work log for the work since your last one at the next natural stopping point (`mem log new`), while the compaction summary still holds it.")
+	}
+	if line := finishedSpecsLine(finished); line != "" {
+		lines = append(lines, line)
 	}
 	if len(r.Nudges) > 0 || hasWarning(c.templates) {
 		lines = append(lines, "Tell the user about each ⚠️ item above.")

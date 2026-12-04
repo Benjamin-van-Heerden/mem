@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -192,4 +194,72 @@ func specNames(specs []work.Spec) string {
 		names[i] = fmt.Sprintf("%s (%s)", s.Meta.Title, s.Slug)
 	}
 	return strings.Join(names, ", ")
+}
+
+// queueNudgePath records the finished specs the prompt hook last reminded the agent of, so the reminder is not
+// repeated with every message.
+const queueNudgePath = "local/queue_nudge"
+
+// queueNudgeRepeat is how long the prompt hook stays quiet about the same finished specs.
+const queueNudgeRepeat = 24 * time.Hour
+
+// finishedSpecsLine asks the agent to complete the user's finished specs; "" when there are none.
+func finishedSpecsLine(specs []work.Spec) string {
+	switch len(specs) {
+	case 0:
+		return ""
+	case 1:
+		s := specs[0]
+		return fmt.Sprintf("Spec %s (%s) has all its tasks closed but is still open: check its Success Criteria against the code and run `mem spec complete %s` at the next natural stopping point.", s.Meta.Title, s.Slug, s.Slug)
+	}
+	return fmt.Sprintf("Specs %s have all their tasks closed but are still open: check their Success Criteria against the code and run `mem spec complete <spec>` for each at the next natural stopping point.", specNames(specs))
+}
+
+// promptQueueLine is the prompt hook's reminder of finished specs: once for each set of them, then again after a
+// day while they stay open.
+func promptQueueLine(p project.Project, q queue) string {
+	marker := p.Path(filepath.FromSlash(queueNudgePath))
+	if len(q.finished) == 0 {
+		os.Remove(marker)
+		return ""
+	}
+	slugs := make([]string, len(q.finished))
+	for i, s := range q.finished {
+		slugs[i] = s.Slug
+	}
+	key := strings.Join(slugs, ",")
+	if info, err := os.Stat(marker); err == nil && q.now.Sub(info.ModTime()) < queueNudgeRepeat {
+		if last, err := os.ReadFile(marker); err == nil && string(last) == key {
+			return ""
+		}
+	}
+	// Losing the record only means the next message repeats the reminder.
+	if os.MkdirAll(filepath.Dir(marker), 0o755) == nil {
+		os.WriteFile(marker, []byte(key), 0o644)
+	}
+	return finishedSpecsLine(q.finished)
+}
+
+// otherSpecsSection names the user's finished and stalled specs other than except, for commands that take on spec
+// work, and returns the instruction line for them; it prints nothing and returns "" when there are none.
+func otherSpecsSection(out io.Writer, q queue, user, except string) string {
+	var lines []string
+	for _, s := range q.finished {
+		if s.Slug != except {
+			lines = append(lines, fmt.Sprintf("%s (%s) has all its tasks closed but is still open: once its Success Criteria hold, run `mem spec complete %s`.", s.Meta.Title, s.Slug, s.Slug))
+		}
+	}
+	for _, i := range q.stalled {
+		if i.spec.Slug != except && i.spec.Meta.AssignedTo == user {
+			lines = append(lines, fmt.Sprintf("%s (%s) has not changed for %s; its next task is %s (%s). Ask the user whether to do it, record it as done, drop it (`mem task drop`) or abandon the spec.", i.spec.Meta.Title, i.spec.Slug, days(i.idle), i.next.Meta.Title, i.next.Slug))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	output.Section(out, "🧹 YOUR OTHER SPECS")
+	for _, line := range lines {
+		fmt.Fprintln(out, "- "+line)
+	}
+	return "Settle your other specs under 🧹 YOUR OTHER SPECS as described there, at the next natural stopping point: open specs must not pile up."
 }

@@ -79,3 +79,13 @@ func TestCompactHookAsksForAWorkLogOnceWorkHasGathered(t *testing.T) {
 		t.Fatalf("digest after 5 commits:\n%s", out)
 	}
 }
+
+func TestCompactDigestNamesFinishedSpecs(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	finishSpec(t, mine, "Search", "search")
+	out := mem(t, mine, "hook", "compact")
+	if !strings.Contains(out, "Finished specs, still open: Search (search)") || !strings.Contains(out, "run `mem spec complete search` at the next natural stopping point") {
+		t.Fatalf("digest does not name the finished spec:\n%s", out)
+	}
+}

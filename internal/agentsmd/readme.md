@@ -159,7 +159,7 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - `mem spec complete <spec>` refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
-Onboard shows the active spec in full, with its pending tasks.
+Onboard shows the active spec in full, with its pending tasks. `mem spec new` and `mem spec start` name your other specs that are finished or stalled, so new spec work does not leave them behind.
 
 ### The queue
 
@@ -239,7 +239,7 @@ A single-branch project (`[git] single_branch = true`) has only its development 
 
 **Agent hooks** put mem's state in front of the agent at the right moments. `init` and onboard keep mem's entries in each file and leave the rest alone:
 
-- In **Claude Code** (`.claude/settings.json`), `mem hook compact` runs after compaction. It catches up with the remote like `mem sync` and prints a short digest of the active work. `mem hook prompt` runs with each user message and prints the work-log nudge when one is called for.
+- In **Claude Code** (`.claude/settings.json`), `mem hook compact` runs after compaction. It catches up with the remote like `mem sync` and prints a short digest of the active work, naming your finished specs that are still open. `mem hook prompt` runs with each user message and prints the work-log nudge when one is called for. It also reminds the agent to complete your finished specs: once for each set of them, and again after a day while they stay open (`.mem/local/queue_nudge` remembers what it last said).
 - **Codex** (`.codex/hooks.json`) runs the same two hooks, but only in a trusted project, and only after each user has approved them in `/hooks`, in every checkout.
 - In **Cursor** (`.cursor/hooks.json`), `mem hook stop` runs at the end of a turn and asks for a work log when one is due.
 

@@ -3,8 +3,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
 )
@@ -111,5 +114,63 @@ func TestClaudeHooksStayQuietWhenCursorRunsThem(t *testing.T) {
 	}
 	if out := mem(t, mine, "hook", "compact"); out != "" {
 		t.Fatalf("compaction hook spoke under Cursor:\n%s", out)
+	}
+}
+
+// finishSpec records a spec whose one task is completed.
+func finishSpec(t *testing.T, root, title, slug string) {
+	t.Helper()
+	mem(t, root, "spec", "new", title)
+	mem(t, root, "task", "new", "Build", "Build it.", "--spec", slug)
+	setField(t, filepath.Join(root, ".mem", "specs", slug, "tasks", "01_build.md"), "status", "completed")
+}
+
+func TestPromptHookRemindsOfFinishedSpecsOncePerChange(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	finishSpec(t, mine, "Search", "search")
+	if out := mem(t, mine, "hook", "prompt"); out != "mem: Spec Search (search) has all its tasks closed but is still open: check its Success Criteria against the code and run `mem spec complete search` at the next natural stopping point.\n" {
+		t.Fatalf("prompt hook output:\n%s", out)
+	}
+	if out := mem(t, mine, "hook", "prompt"); out != "" {
+		t.Fatalf("prompt hook repeated the reminder at once:\n%s", out)
+	}
+
+	finishSpec(t, mine, "Export", "export")
+	if out := mem(t, mine, "hook", "prompt"); !strings.Contains(out, "Export (export)") || !strings.Contains(out, "Search (search)") || !strings.Contains(out, "have all their tasks closed") {
+		t.Fatalf("prompt hook did not remind of a newly finished spec:\n%s", out)
+	}
+
+	marker := filepath.Join(mine, ".mem", "local", "queue_nudge")
+	dayAgo := time.Now().Add(-25 * time.Hour)
+	os.Chtimes(marker, dayAgo, dayAgo)
+	if out := mem(t, mine, "hook", "prompt"); !strings.Contains(out, "have all their tasks closed") {
+		t.Fatalf("prompt hook did not repeat the reminder after a day:\n%s", out)
+	}
+
+	mem(t, mine, "spec", "abandon", "search", "--reason", "test")
+	mem(t, mine, "spec", "abandon", "export", "--reason", "test")
+	if out := mem(t, mine, "hook", "prompt"); out != "" {
+		t.Fatalf("prompt hook spoke with nothing finished:\n%s", out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the reminder record outlived the finished specs")
+	}
+}
+
+func TestStartingSpecWorkNamesYourFinishedSpecs(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	finishSpec(t, mine, "Search", "search")
+	mem(t, mine, "spec", "new", "Export")
+	mem(t, mine, "task", "new", "CSV", "Write CSV.", "--spec", "export")
+	out := mem(t, mine, "spec", "start", "export")
+	for _, want := range []string{"🧹 YOUR OTHER SPECS", "- Search (search) has all its tasks closed but is still open: once its Success Criteria hold, run `mem spec complete search`.", "Settle your other specs under 🧹 YOUR OTHER SPECS"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("spec start lacks %q:\n%s", want, out)
+		}
+	}
+	if out := mem(t, mine, "spec", "new", "Import"); !strings.Contains(out, "- Search (search) has all its tasks closed") || strings.Contains(out, "Export (export)") {
+		t.Fatalf("spec new does not name exactly the finished spec:\n%s", out)
 	}
 }

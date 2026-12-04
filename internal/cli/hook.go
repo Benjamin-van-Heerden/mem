@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/checkpoint"
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
@@ -66,7 +67,7 @@ func (a *app) hookCommand() *cobra.Command {
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Claude Code adds this output to the agent's context with the user's message; it stays silent until a
-			// work log is called for and never fails the prompt.
+			// work log is called for or a spec of the user's is finished, and never fails the prompt.
 			if underCursor() {
 				return nil
 			}
@@ -81,6 +82,14 @@ func (a *app) hookCommand() *cobra.Command {
 			w, err := workSince(cmd, p, user)
 			if line := checkpoint.TurnStartLine(w); err == nil && line != "" {
 				fmt.Fprintln(cmd.OutOrStdout(), "mem: "+line)
+			}
+			if p.Folder() {
+				return nil
+			}
+			if q, err := readQueue(cmd.Context(), p, user, time.Now()); err == nil {
+				if line := promptQueueLine(p, q); line != "" {
+					fmt.Fprintln(cmd.OutOrStdout(), "mem: "+line)
+				}
 			}
 			return nil
 		},

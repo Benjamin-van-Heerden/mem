@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/converge"
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
@@ -36,17 +37,35 @@ func (a *app) specNew() *cobra.Command {
 			out := cmd.OutOrStdout()
 			output.Section(out, "📋 SPEC CREATED")
 			fmt.Fprintf(out, "Spec: %s\nSlug: %s\nFile: %s\n", s.Meta.Title, s.Slug, p.Rel(s.Path()))
-			output.Instruction(out,
+			lines := []string{
 				"1. Research the codebase and clarify requirements with the user until the work can be described precisely.",
 				fmt.Sprintf("2. Replace every {placeholder} in %s. Success Criteria must be concrete enough to check against the code.", p.Rel(s.Path())),
 				fmt.Sprintf("3. Break the work into ordered tasks: `mem task new \"title\" \"detailed description\" --spec %s`", s.Slug),
 				fmt.Sprintf("4. When the user wants implementation to begin: `mem spec start %s`", s.Slug),
 				"",
 				"Write the spec and tasks so that a fresh session can implement them without this conversation.",
-			)
+			}
+			if line := a.otherSpecs(cmd, p, s.Slug); line != "" {
+				lines = append(lines, line)
+			}
+			output.Instruction(out, lines...)
 			return nil
 		},
 	}
+}
+
+// otherSpecs prints the user's finished and stalled specs other than except under 🧹 YOUR OTHER SPECS and returns
+// the instruction line for them, or "" when there are none or they cannot be read.
+func (a *app) otherSpecs(cmd *cobra.Command, p project.Project, except string) string {
+	user, err := a.user(cmd, p)
+	if err != nil {
+		return ""
+	}
+	q, err := readQueue(cmd.Context(), p, user, time.Now())
+	if err != nil {
+		return ""
+	}
+	return otherSpecsSection(cmd.OutOrStdout(), q, user, except)
 }
 
 func (a *app) specList() *cobra.Command {
@@ -139,16 +158,22 @@ func (a *app) specStart() *cobra.Command {
 				fmt.Fprintf(out, "Previously assigned to %s. Tell the user so they can let %s know.\n", previous, previous)
 			}
 			fmt.Fprintln(out, publish(cmd.Context(), p, "Start spec "+s.Slug, p.Rel(s.Dir)))
+			others := a.otherSpecs(cmd, p, s.Slug)
 			pending := work.PendingTasks(tasks)
+			var lines []string
 			if len(pending) == 0 {
-				output.Instruction(out, fmt.Sprintf("This spec has no pending tasks. Add them before implementing: `mem task new \"title\" \"detailed description\" --spec %s`", s.Slug))
-				return nil
+				lines = append(lines, fmt.Sprintf("This spec has no pending tasks. Add them before implementing: `mem task new \"title\" \"detailed description\" --spec %s`", s.Slug))
+			} else {
+				lines = append(lines,
+					fmt.Sprintf("Implement the pending tasks in order, starting with %s (%s).", pending[0].Meta.Title, pending[0].Slug),
+					"When a task is done, run `mem task complete <task> \"what was done and how it was verified\" <path>...`, naming the files and directories you changed for it: it commits them together with the task record, with your note as the commit message, and pushes, leaving other sessions' changes in this checkout alone. Then continue with the next one.",
+					"Work through every task to the end without stopping for approval in between. Stop only for a decision only the user can make: ask it, and meanwhile continue with the tasks that do not depend on it.",
+				)
 			}
-			output.Instruction(out,
-				fmt.Sprintf("Implement the pending tasks in order, starting with %s (%s).", pending[0].Meta.Title, pending[0].Slug),
-				"When a task is done, run `mem task complete <task> \"what was done and how it was verified\" <path>...`, naming the files and directories you changed for it: it commits them together with the task record, with your note as the commit message, and pushes, leaving other sessions' changes in this checkout alone. Then continue with the next one.",
-				"Work through every task to the end without stopping for approval in between. Stop only for a decision only the user can make: ask it, and meanwhile continue with the tasks that do not depend on it.",
-			)
+			if others != "" {
+				lines = append(lines, others)
+			}
+			output.Instruction(out, lines...)
 			return nil
 		},
 	}
