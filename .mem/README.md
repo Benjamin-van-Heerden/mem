@@ -37,7 +37,7 @@ Everything here except `.mem/local/` is committed and shared. Most of these appe
 `AGENTS.md` holds three parts, in order:
 
 - **The managed block** between `<mem>` and `</mem>`. Onboard rewrites it from the installed mem, so edits to it are lost. Change mem itself to change it.
-- **The memories block** between `<memories>` and `</memories>`. These are lasting project conventions, one `## <name>` section each. Change them with `mem memory set <name> "<text>"` and `mem memory remove <name>`; `mem memory list` shows them. Some agents read only the first 32 KiB of `AGENTS.md` (Codex by default), so mem warns when the file is larger.
+- **The memories block** between `<memories>` and `</memories>`. These are lasting project conventions, one `## <name>` section each. Change them with `mem memory set <name> "<text>"` and `mem memory remove <name>`; `mem memory list` shows them. Some agents read only the first 32 KiB of `AGENTS.md` (Codex by default), so mem warns when the file is larger and asks the agent to agree with you which memories to merge, shorten, retire or turn into skills. A memory that matters only for some tasks fits a skill (below), which costs no context until it is needed.
 - **Your own content** after both blocks, which mem never touches.
 
 ## config.toml
@@ -188,7 +188,7 @@ Onboard shows your latest logs in full and lists other recent ones by title.
 
 A memory is a lasting convention, kept in the memories block of `AGENTS.md`, so every agent reads it at the start of every session. It is not for progress on the current work.
 
-A skill is a folder in `.agents/skills/<name>/` with a `SKILL.md` and anything it needs. It is linked from `.claude/skills/<name>`. Agents load a skill when its description fits the task, so a skill can hold a long guide without costing context in every session.
+A skill is a folder in `.agents/skills/<name>/` with a `SKILL.md` and anything it needs; the `SKILL.md` frontmatter gives its `name` and a `description` of when to use it. Claude Code reads skills only from `.claude/skills/`, so onboard links `.claude/skills/<name>` to every skill that lacks that link, including skills an agent writes by hand, and publishes the link once the skill is committed. A memory that matters only for some tasks fits a skill better. Agents load a skill when its description fits the task, so a skill can hold a long guide without costing context in every session.
 
 ## Templates
 
