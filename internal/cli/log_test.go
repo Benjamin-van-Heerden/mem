@@ -219,3 +219,52 @@ func TestRecentLogsStopsShowingLogsInFullAtTheSizeCap(t *testing.T) {
 		t.Fatal("the latest log is not shown when it alone exceeds the cap")
 	}
 }
+
+func TestLogNewRaisesTheQueueBeforeTheLogIsWritten(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	specs := filepath.Join(mine, ".mem", "specs")
+	mem(t, mine, "spec", "new", "Parser")
+	mem(t, mine, "task", "new", "Tokenize", "Split input into tokens.", "--spec", "parser")
+	setField(t, filepath.Join(specs, "parser", "spec.md"), "status", "active\nassigned_to: alice")
+	run(t, mine, "add", "--all")
+	oldCommit(t, mine, 20, "Old spec")
+	mem(t, mine, "spec", "new", "Search")
+	mem(t, mine, "task", "new", "Index", "Build the index.", "--spec", "search")
+	setField(t, filepath.Join(specs, "search", "tasks", "01_index.md"), "status", "completed")
+	mem(t, mine, "todo", "new", "Flaky CI", "The cache step fails sometimes.")
+	backdate(t, mine, "flaky_ci", 20)
+
+	out := mem(t, mine, "log", "new")
+	for _, want := range []string{
+		"🧹 QUEUE",
+		"- Search (search), tasks 1/1",
+		"- Parser (parser, alice), tasks 0/1, unchanged for 20 days; next task: Tokenize (tokenize)",
+		"- Flaky CI (flaky_ci, medium), last reviewed 20 days ago",
+		"1. Complete the finished specs under 🧹 QUEUE now",
+		"the work log you are writing is the one `mem spec complete` asks for, so do not start another.",
+		"2. Put each stalled spec under 🧹 QUEUE to the user",
+		"3. Review the todos due for review under 🧹 QUEUE",
+		"4. Read .mem/logs/",
+		"the todos you added, deleted or re-confirmed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log new lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestFolderLogNewRaisesTodosDueForReview(t *testing.T) {
+	blockGit(t)
+	root := t.TempDir()
+	mem(t, root, "init", "--folder", "--name", "work", "--description", "Our documents")
+	mem(t, root, "todo", "new", "Archive receipts", "Scan them.")
+	backdate(t, root, "archive_receipts", 20)
+	out := mem(t, root, "log", "new")
+	if !strings.Contains(out, "- Archive receipts (archive_receipts, medium), last reviewed 20 days ago") || !strings.Contains(out, "1. Review the todos due for review under 🧹 QUEUE") {
+		t.Fatalf("folder log new does not raise the todo:\n%s", out)
+	}
+	if strings.Contains(out, "Commit the changed todo files") {
+		t.Fatalf("folder log new talks about commits:\n%s", out)
+	}
+}

@@ -88,8 +88,16 @@ func (a *app) logNew() *cobra.Command {
 			for _, t := range todos {
 				fmt.Fprintf(out, "- %s (%s, %s)\n", t.Meta.Title, t.Slug, t.PriorityLabel(time.Now()))
 			}
+			q, err := readQueue(cmd.Context(), p, user, time.Now())
+			if err != nil {
+				return err
+			}
+			writeQueue(out, q)
 			var lines []string
 			step := func(text string) { lines = append(lines, fmt.Sprintf("%d. %s", len(lines)+1, text)) }
+			for _, line := range logQueueSteps(q, p.Folder()) {
+				step(line)
+			}
 			listed := "the files your commits since your last log and the uncommitted changes touched, from Git"
 			if p.Folder() {
 				listed = "the files changed since your last log, from their timestamps"
@@ -108,7 +116,7 @@ func (a *app) logNew() *cobra.Command {
 				output.Instruction(out, lines...)
 				return nil
 			}
-			step("Run `mem log commit <path>...`, naming the .mem/ records you changed for this log, such as the todos you added or deleted and `.mem/structure.md` (`mem log commit` alone when there are none): it commits them with the log, syncs with the shared codebase and pushes. Other sessions' records stay out.")
+			step("Run `mem log commit <path>...`, naming the .mem/ records you changed for this log, such as the todos you added, deleted or re-confirmed and `.mem/structure.md` (`mem log commit` alone when there are none): it commits them with the log, syncs with the shared codebase and pushes. Other sessions' records stay out.")
 			output.Instruction(out, lines...)
 			driftNudges(cmd.Context(), out, p)
 			return nil
@@ -116,6 +124,16 @@ func (a *app) logNew() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&specRef, "spec", "", "Spec this work belongs to (defaults to your single active spec)")
 	return cmd
+}
+
+// logQueueSteps are the queue's steps at a log point. Completing a spec asks for a work log, which is the one being
+// written, so the agent must not start a second.
+func logQueueSteps(q queue, folder bool) []string {
+	steps := queueSteps(q, folder)
+	if len(q.finished) > 0 {
+		steps[0] += " Do this first: the work log you are writing is the one `mem spec complete` asks for, so do not start another."
+	}
+	return steps
 }
 
 func (a *app) logList() *cobra.Command {

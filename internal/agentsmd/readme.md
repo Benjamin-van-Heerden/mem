@@ -191,8 +191,8 @@ A todo must not sit unread. `mem todo priority` also marks it reviewed (`reviewe
 
 A work log records a stretch of work as fact: its goal, what was done, decisions, the files affected and notes. It is never updated afterwards, so anything still open goes into a todo instead.
 
-- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task.
-- `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added or deleted, then syncs and pushes.
+- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos and the 🧹 QUEUE (see The queue), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
+- `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes.
 - Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
 
