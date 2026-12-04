@@ -1,8 +1,9 @@
 ---
 title: Self-healing specs and todos
-status: draft
+status: active
+assigned_to: benjamin_van_heerden
 created_at: "2026-12-04T14:08:29+02:00"
-updated_at: "2026-12-04T14:08:29+02:00"
+updated_at: "2026-12-04T14:11:15+02:00"
 ---
 
 ## Overview
