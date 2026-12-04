@@ -6,7 +6,7 @@ mem is a single Go command-line executable (`cmd/mem`) that builds context for c
 
 ## Tech Stack
 
-- Go 1.27.1 (`go.mod`, `.tool-versions`)
+- Go 1.27.1 (`go.mod`, `mise.toml`)
 - `github.com/spf13/cobra` for the command tree
 - `github.com/pelletier/go-toml/v2` for `.mem/config.toml`
 - `go.yaml.in/yaml/v3` for Markdown frontmatter in work records
