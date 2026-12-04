@@ -39,6 +39,8 @@ Todos are matters that need attention, including anything waiting on someone els
 - `mem todo list`, `mem todo show <todo>`: see open todos.
 - `mem todo delete <todo>`: once it is done or no longer relevant.
 
+Todos must not pile up. Onboard and `mem log new` raise those nobody has reviewed for 14 days under 🧹 QUEUE: settle each as their output says. Re-confirm a todo that is still needed with `mem todo priority <todo> <priority>`; one left unreviewed climbs in priority.
+
 ## Work Logs
 
 A work log records a stretch of work: what was done, decided and tried, as fact. It is not updated later, so it never holds open work: anything still to be done, including blockers and decisions waiting on the user, is a todo.

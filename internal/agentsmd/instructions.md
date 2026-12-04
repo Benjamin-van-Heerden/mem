@@ -41,6 +41,7 @@ Ordinary coding needs none of these. Use them when the user asks for planned wor
 - `mem task new "<title>" "<detailed description>" --spec <spec>`: add a task.
 - `mem spec start <spec>`: begin implementation, and work the spec through to the end without stopping for approval between tasks. Stop only for a decision only the user can make; ask it, and meanwhile continue with the tasks that do not depend on it.
 - `mem task complete <task> "<what was done and how it was verified>" <path>...`: record a finished task and commit it with the files and directories you changed for it, relative to the repository root. Always name them: another session may be working in the same checkout, and its changes must stay out of your commit.
+- `mem task drop <task> "<reason>"`: only when the user decides a task will not be done; the spec can then be completed without it.
 - `mem spec complete <spec>`: once every task is done and the Success Criteria hold in the code.
 - `mem spec list`, `mem spec show <spec>`: see what exists and where it stands.
 
@@ -51,6 +52,8 @@ Ordinary coding needs none of these. Use them when the user asks for planned wor
 - `mem todo new "<title>" "<description>" --priority <critical|high|medium|low>`: record one. Choose the priority yourself unless the user names one: critical for what blocks work or leaves something broken (onboard asks for it first), high for what should come next, medium (the default) for ordinary work, low for what can wait. `mem todo priority <todo> <priority>` changes it.
 - `mem todo list`, `mem todo show <todo>`: see open todos.
 - `mem todo delete <todo>`: once it is done or no longer relevant; commit the removal with the work.
+
+Specs and todos must not pile up. Onboard and `mem log new` raise those that have stood still for 14 days, and finished specs, under 🧹 QUEUE: settle each as their output says. Re-confirm a todo that is still needed with `mem todo priority <todo> <priority>`; one left unreviewed climbs in priority.
 
 ## Work Logs
 
