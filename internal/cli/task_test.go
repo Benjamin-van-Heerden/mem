@@ -147,3 +147,41 @@ func TestSpecCompletionNeedsAReachableRemote(t *testing.T) {
 		t.Fatalf("spec complete without the remote: %v", err)
 	}
 }
+
+func TestDroppingATaskLetsTheSpecCompleteAndCommitsOnlyTheRecord(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "spec", "new", "Deploy")
+	mem(t, mine, "task", "new", "Build", "Build it.", "--spec", "deploy")
+	mem(t, mine, "task", "new", "Live check", "Check it on the server.", "--spec", "deploy")
+	mem(t, mine, "spec", "start", "deploy")
+	mem(t, mine, "task", "complete", "build", "Built.")
+
+	if err := memErr(t, mine, "spec", "complete", "deploy"); err == nil || !strings.Contains(err.Error(), "mem task drop <task>") {
+		t.Fatalf("spec complete with a pending task: %v", err)
+	}
+	writeFile(t, mine, "unrelated.go", "package unrelated\n")
+	out := mem(t, mine, "task", "drop", "live_check", "The user checks it by hand after release.")
+	for _, want := range []string{"🚫 TASK DROPPED", "2/2, 1 dropped", "Committed: Drop task deploy/live_check", "✔ Pushed 1 commit(s) to origin/dev.", "Run `mem spec complete deploy`"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("task drop output lacks %q:\n%s", want, out)
+		}
+	}
+	if files := run(t, mine, "show", "--name-only", "--format=", "HEAD"); files != ".mem/specs/deploy/tasks/02_live_check.md" {
+		t.Fatalf("the drop commit holds more than the task record:\n%s", files)
+	}
+	if message := run(t, mine, "log", "-1", "--format=%B"); strings.Contains(message, "Mem-Task") {
+		t.Fatalf("a dropped task is not a work-log checkpoint:\n%s", message)
+	}
+	if err := memErr(t, mine, "task", "drop", "live_check", "again"); err == nil || !strings.Contains(err.Error(), "already dropped") {
+		t.Fatalf("dropping a dropped task: %v", err)
+	}
+	if out := mem(t, mine, "spec", "show", "deploy"); !strings.Contains(out, "- [~] Live check (live_check), dropped: The user checks it by hand after release.") {
+		t.Fatalf("spec show does not show the dropped task:\n%s", out)
+	}
+
+	os.Remove(filepath.Join(mine, "unrelated.go"))
+	if out := mem(t, mine, "spec", "complete", "deploy"); !strings.Contains(out, "Committed: Complete spec deploy") {
+		t.Fatalf("spec complete after the drop:\n%s", out)
+	}
+}

@@ -75,6 +75,8 @@ func describe(a record, hadA bool, b record, hasB bool, old map[string]record) s
 			return fmt.Sprintf("Task added to %s: %s", r.spec, r.title)
 		case hadA && hasB && a.status != b.status && b.status == TaskCompleted:
 			return fmt.Sprintf("Task completed in %s: %s", r.spec, r.title)
+		case hadA && hasB && a.status != b.status && b.status == TaskDropped:
+			return fmt.Sprintf("Task dropped in %s: %s", r.spec, r.title)
 		}
 	}
 	return ""

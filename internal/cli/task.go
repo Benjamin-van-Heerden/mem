@@ -17,7 +17,7 @@ import (
 
 func (a *app) taskCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "task", Short: "Manage the ordered tasks of a spec"}
-	cmd.AddCommand(a.taskNew(), a.taskList(), a.taskComplete())
+	cmd.AddCommand(a.taskNew(), a.taskList(), a.taskComplete(), a.taskDrop())
 	return cmd
 }
 
@@ -133,8 +133,8 @@ func (a *app) taskComplete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if t.Done() {
-				return fmt.Errorf("task %s is already completed", t.Slug)
+			if t.Closed() {
+				return fmt.Errorf("task %s is already %s", t.Slug, t.Meta.Status)
 			}
 			// A single-branch project has no promotion to run its checks, so finished work is checked here.
 			if p.Config.Git.SingleBranch {
@@ -152,36 +152,87 @@ func (a *app) taskComplete() *cobra.Command {
 			pending := work.PendingTasks(tasks)
 			out := cmd.OutOrStdout()
 			output.Section(out, "✅ TASK COMPLETED")
-			fmt.Fprintf(out, "Task: %s (%s)\nSpec: %s — %d of %d tasks done\n", t.Meta.Title, t.Slug, s.Slug, len(tasks)-len(pending), len(tasks))
+			fmt.Fprintf(out, "Task: %s (%s)\nSpec: %s — %s tasks done\n", t.Meta.Title, t.Slug, s.Slug, progress(tasks))
 			nudges := commitTask(cmd.Context(), out, p, s, t, args[1], args[2:])
-			if len(pending) > 0 {
-				fmt.Fprintln(out, "\nRemaining:")
-				for _, r := range pending {
-					fmt.Fprintf(out, "  - %s (%s)\n", r.Meta.Title, r.Slug)
-				}
-				next := pending[0]
-				output.Section(out, "➡️ NEXT TASK: "+next.Meta.Title)
-				fmt.Fprintln(out, strings.TrimSpace(next.Body))
-			}
-			lines, err := a.share(cmd, nudges)
-			if err != nil {
-				return err
-			}
-			if len(pending) > 0 {
-				next := pending[0]
-				output.Instruction(out, append(lines, fmt.Sprintf("Continue with the next task now, without waiting for approval: %s (%s), described above. The spec with its full context: `mem spec show %s`.", next.Meta.Title, next.Slug, s.Slug))...)
-				return nil
-			}
-			output.Instruction(out, append(lines,
-				"All tasks are done.",
-				fmt.Sprintf("1. Check every Success Criterion in %s against the actual code and fix any gaps.", p.Rel(s.Path())),
-				fmt.Sprintf("2. Run `mem spec complete %s`.", s.Slug),
-			)...)
-			return nil
+			return a.afterTask(cmd, p, s, pending, nudges)
 		},
 	}
 	cmd.Flags().StringVar(&specRef, "spec", "", "Spec the task belongs to (defaults to your single active spec)")
 	return cmd
+}
+
+func (a *app) taskDrop() *cobra.Command {
+	var specRef string
+	cmd := &cobra.Command{
+		Use:   "drop <task> <reason>",
+		Short: "Record that the user decided a task will not be done",
+		Long:  "Marks the task dropped with the reason, so its spec can be completed without it. The user decides to drop a task: an agent proposes it and never drops one on its own. Only the task record is committed, then the branch is brought up to date and pushed, as `mem sync` does.",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			p, err := a.project(cmd)
+			if err != nil {
+				return err
+			}
+			s, err := a.taskSpec(cmd, p, specRef)
+			if err != nil {
+				return err
+			}
+			t, err := work.FindTask(s, args[0])
+			if err != nil {
+				return err
+			}
+			if t.Closed() {
+				return fmt.Errorf("task %s is already %s", t.Slug, t.Meta.Status)
+			}
+			if strings.TrimSpace(args[1]) == "" {
+				return errors.New("give the reason the task will not be done")
+			}
+			if t, err = work.DropTask(t, args[1]); err != nil {
+				return err
+			}
+			tasks, err := work.Tasks(s)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			output.Section(out, "🚫 TASK DROPPED")
+			fmt.Fprintf(out, "Task: %s (%s)\nReason: %s\nSpec: %s — %s tasks done\n", t.Meta.Title, t.Slug, t.DropReason(), s.Slug, progress(tasks))
+			message := fmt.Sprintf("Drop task %s/%s\n\n%s", s.Slug, t.Slug, t.DropReason())
+			nudges := commitRecord(cmd.Context(), out, p, message, p.Rel(t.Path))
+			return a.afterTask(cmd, p, s, work.PendingTasks(tasks), nudges)
+		},
+	}
+	cmd.Flags().StringVar(&specRef, "spec", "", "Spec the task belongs to (defaults to your single active spec)")
+	return cmd
+}
+
+// afterTask shares the closed task and names what comes next: the next pending task, or completing the spec.
+func (a *app) afterTask(cmd *cobra.Command, p project.Project, s work.Spec, pending []work.Task, nudges []string) error {
+	out := cmd.OutOrStdout()
+	if len(pending) > 0 {
+		fmt.Fprintln(out, "\nRemaining:")
+		for _, r := range pending {
+			fmt.Fprintf(out, "  - %s (%s)\n", r.Meta.Title, r.Slug)
+		}
+		next := pending[0]
+		output.Section(out, "➡️ NEXT TASK: "+next.Meta.Title)
+		fmt.Fprintln(out, strings.TrimSpace(next.Body))
+	}
+	lines, err := a.share(cmd, nudges)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		next := pending[0]
+		output.Instruction(out, append(lines, fmt.Sprintf("Continue with the next task now, without waiting for approval: %s (%s), described above. The spec with its full context: `mem spec show %s`.", next.Meta.Title, next.Slug, s.Slug))...)
+		return nil
+	}
+	output.Instruction(out, append(lines,
+		"All tasks are done.",
+		fmt.Sprintf("1. Check every Success Criterion in %s against the actual code and fix any gaps.", p.Rel(s.Path())),
+		fmt.Sprintf("2. Run `mem spec complete %s`.", s.Slug),
+	)...)
+	return nil
 }
 
 // commitTask commits the task's work together with its record: the given paths, or, without paths, everything

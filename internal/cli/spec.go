@@ -180,7 +180,7 @@ func (a *app) specComplete() *cobra.Command {
 				for i, t := range pending {
 					names[i] = t.Slug
 				}
-				return fmt.Errorf("spec %s still has pending tasks: %s; complete them first", s.Slug, strings.Join(names, ", "))
+				return fmt.Errorf("spec %s still has pending tasks: %s; complete them first. If the user decides a task will not be done, drop it with `mem task drop <task> \"<reason>\"`", s.Slug, strings.Join(names, ", "))
 			}
 			if p.Config.Git.SingleBranch {
 				if err := runChecks(cmd.Context(), cmd.OutOrStdout(), p, "run `mem spec complete "+s.Slug+"` again"); err != nil {
@@ -271,8 +271,11 @@ func renderSpec(out io.Writer, p project.Project, s work.Spec) error {
 	}
 	fmt.Fprintln(out, "\n### Tasks")
 	for _, t := range tasks {
-		if t.Done() {
+		switch {
+		case t.Done():
 			fmt.Fprintf(out, "\n- [x] %s (%s)\n", t.Meta.Title, t.Slug)
+		case t.Closed():
+			fmt.Fprintf(out, "\n- [~] %s (%s), dropped: %s\n", t.Meta.Title, t.Slug, t.DropReason())
 		}
 	}
 	for _, t := range work.PendingTasks(tasks) {
@@ -289,7 +292,16 @@ func taskProgress(s work.Spec) string {
 	if err != nil || len(tasks) == 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%d/%d", len(tasks)-len(work.PendingTasks(tasks)), len(tasks))
+	return progress(tasks)
+}
+
+// progress counts closed tasks against all of them, naming the dropped ones: "8/9, 1 dropped".
+func progress(tasks []work.Task) string {
+	text := fmt.Sprintf("%d/%d", len(tasks)-len(work.PendingTasks(tasks)), len(tasks))
+	if n := work.DroppedTasks(tasks); n > 0 {
+		text += fmt.Sprintf(", %d dropped", n)
+	}
+	return text
 }
 
 func orDash(s string) string {

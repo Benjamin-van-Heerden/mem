@@ -155,7 +155,8 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - `mem spec new "<title>"` creates a draft. `mem task new "<title>" "<description>" --spec <spec>` adds a task.
 - `mem spec start <spec>` assigns the spec to you, marks it active and publishes that.
 - `mem task complete <task> "<notes>" <path>...` commits the named paths together with the task record. The task title is the commit subject and the notes are the body. It then syncs and pushes.
-- `mem spec complete <spec>` refuses while tasks are pending or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
+- `mem task drop <task> "<reason>"` records that a task will not be done, when the user decides so: the task becomes `dropped`, with the reason in its body. Only the task record is committed, then mem syncs and pushes. A dropped task counts as settled, so the spec can still be completed, and the decision stays in the spec's own record.
+- `mem spec complete <spec>` refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
 Onboard shows the active spec in full, with its pending tasks.

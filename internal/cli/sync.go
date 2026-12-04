@@ -81,7 +81,8 @@ func commitRecord(ctx context.Context, out io.Writer, p project.Project, message
 	if err := git.Commit(ctx, p.Root, message, paths...); err != nil {
 		return []string{fmt.Sprintf("Could not commit %s (%v). Tell the user, and commit it with the next commit.", strings.Join(paths, ", "), err)}
 	}
-	fmt.Fprintln(out, "Committed: "+message)
+	subject, _, _ := strings.Cut(message, "\n")
+	fmt.Fprintln(out, "Committed: "+subject)
 	if notice := branchNotice(ctx, p); notice != "" {
 		fmt.Fprintln(out, notice)
 	}

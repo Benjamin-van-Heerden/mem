@@ -56,6 +56,12 @@ func TestSpecLifecycleKeepsTaskOrderAndArchivesTasks(t *testing.T) {
 	if pending, _ := Tasks(s); len(PendingTasks(pending)) != 2 {
 		t.Fatal("completion was not persisted")
 	}
+	if _, err := DropTask(tasks[1], "SSO covers it."); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := Tasks(s); len(PendingTasks(after)) != 1 || DroppedTasks(after) != 1 || after[1].DropReason() != "SSO covers it." {
+		t.Fatalf("drop was not persisted: %+v", after[1])
+	}
 	archived, err := ArchiveSpec(p, s, SpecCompleted, "")
 	if err != nil {
 		t.Fatal(err)
