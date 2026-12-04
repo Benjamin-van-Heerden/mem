@@ -172,7 +172,9 @@ Each todo has a priority, which the agent chooses unless the user names one:
 - **medium**: ordinary work, and the priority of a todo that records none.
 - **low**: can wait.
 
-`mem todo new "<title>" "<description>" --priority <priority>` sets it, and `mem todo priority <todo> <priority>` changes it. Onboard, `mem todo list` and `mem log new` list todos most urgent first, oldest first within a priority, with their age.
+`mem todo new "<title>" "<description>" --priority <priority>` sets it, and `mem todo priority <todo> <priority>` changes it.
+
+A todo must not sit unread. `mem todo priority` also marks it reviewed (`reviewed_at`): setting a priority, even the same one, is how someone confirms after a review that the todo is still needed. A todo nobody has reviewed for 14 days, counted from its creation when it never was, is due for review. From then on it climbs one priority level for every further 14 days without a review (a medium todo shows as high at 28 days, a low one as medium at 28 and high at 42), and stops at high, because a critical todo takes over the next session. mem works the raised priority out when it shows and sorts todos, as `high (raised from medium)`, and never writes it to the file; a review puts the todo back at the priority it was given. Onboard, `mem todo list` and `mem log new` list todos most urgent first by that priority, the longest unreviewed first within a priority, with their age. Critical todos are only ever set by hand.
 
 ### Work logs
 

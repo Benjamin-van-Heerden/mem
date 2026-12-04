@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/checkpoint"
 	"github.com/Benjamin-van-Heerden/mem/internal/converge"
@@ -85,7 +86,7 @@ func (a *app) logNew() *cobra.Command {
 				fmt.Fprintln(out, "No open todos.")
 			}
 			for _, t := range todos {
-				fmt.Fprintf(out, "- %s (%s, %s)\n", t.Meta.Title, t.Slug, t.Priority())
+				fmt.Fprintf(out, "- %s (%s, %s)\n", t.Meta.Title, t.Slug, t.PriorityLabel(time.Now()))
 			}
 			var lines []string
 			step := func(text string) { lines = append(lines, fmt.Sprintf("%d. %s", len(lines)+1, text)) }

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 )
@@ -120,5 +121,68 @@ func TestNewLogsCarryNoGuidanceAndFinishRemovesAnOlderOne(t *testing.T) {
 	logs, _ := Logs(p)
 	if len(logs) != 1 || strings.Contains(logs[0].Body, "<!--") || !strings.HasPrefix(logs[0].Body, "# Work Log - {short title}\n\n## Goal") {
 		t.Fatalf("finished log body:\n%s", logs[0].Body)
+	}
+}
+
+func TestUnreviewedTodosClimbOneLevelPerFortnightUpToHigh(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	daysAgo := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339) }
+	cases := []struct {
+		name, priority, created, reviewed string
+		want                              string
+		raised, due                       bool
+	}{
+		{"fresh medium", "medium", daysAgo(10), "", "medium", false, false},
+		{"medium past the window", "medium", daysAgo(20), "", "medium", false, true},
+		{"medium a month old", "", daysAgo(30), "", "high", true, true},
+		{"low a month old", "low", daysAgo(30), "", "medium", true, true},
+		{"low six weeks old", "low", daysAgo(45), "", "high", true, true},
+		{"low half a year old stops at high", "low", daysAgo(180), "", "high", true, true},
+		{"high stays high", "high", daysAgo(90), "", "high", false, true},
+		{"critical stays critical", "critical", daysAgo(90), "", "critical", false, true},
+		{"a recent review resets the clock", "low", daysAgo(90), daysAgo(3), "low", false, false},
+	}
+	for _, c := range cases {
+		todo := Todo{Meta: TodoMeta{Priority: c.priority, Created: c.created, Reviewed: c.reviewed}}
+		got, raised := todo.EffectivePriority(now)
+		if got != c.want || raised != c.raised || todo.DueForReview(now) != c.due {
+			t.Errorf("%s: priority %q raised %v due %v; want %q %v %v", c.name, got, raised, todo.DueForReview(now), c.want, c.raised, c.due)
+		}
+	}
+}
+
+func TestTodosSortByEffectivePriorityAndReviewResetsIt(t *testing.T) {
+	p := project.Project{Root: t.TempDir()}
+	old, _ := NewTodo(p, "Old chore", "", "medium")
+	NewTodo(p, "Fresh fix", "", "high")
+	NewTodo(p, "Fresh chore", "", "medium")
+	old.Meta.Created = time.Now().AddDate(0, 0, -40).Format(time.RFC3339)
+	if err := WriteMarkdown(old.Path, old.Meta, old.Body); err != nil {
+		t.Fatal(err)
+	}
+	titles := func() string {
+		todos, err := Todos(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, todo := range todos {
+			names = append(names, todo.Meta.Title)
+		}
+		return strings.Join(names, ", ")
+	}
+	// The old chore has climbed to high and has waited longest, so it leads.
+	if got := titles(); got != "Old chore, Fresh fix, Fresh chore" {
+		t.Fatalf("order = %s", got)
+	}
+	if _, err := SetTodoPriority(old, "medium"); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(); got != "Fresh fix, Fresh chore, Old chore" {
+		t.Fatalf("order after review = %s", got)
+	}
+	reviewed, _ := FindTodo(p, "old_chore")
+	if label := reviewed.PriorityLabel(time.Now()); label != "medium" || reviewed.DueForReview(time.Now()) {
+		t.Fatalf("a reviewed todo shows %q, due %v", label, reviewed.DueForReview(time.Now()))
 	}
 }
