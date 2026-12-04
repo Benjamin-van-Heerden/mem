@@ -98,7 +98,7 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 2. Leaves staging or production for the development branch, if the checkout is on one.
 3. Fetches and brings the branch up to date: fast-forward, or a rebase of commits that were never pushed. When that is not safe, as with a conflict, it changes nothing and explains the problem.
 4. Applies mem's updates: upgrades the project format, rewrites the managed block of `AGENTS.md`, this guide and `install.md`, keeps the hook entries and Git hooks in place, and syncs template items. It commits and pushes what it changed.
-5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, records that look stale, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
+5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
 
 `mem sync` repeats step 3 at any time, pushes committed work and reports what teammates pushed since the last fetch.
 
@@ -160,6 +160,17 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
 Onboard shows the active spec in full, with its pending tasks.
+
+### The queue
+
+Specs and todos must not pile up, so onboard shows a 🧹 QUEUE of the records that have stood still, and its instruction tells the agent what to do with each:
+
+- **Finished specs**, open specs whose tasks are all completed or dropped. The agent checks each Success Criterion against the code and completes the spec without asking first, even when you have named other work, then tells you. A finished spec assigned to someone else is only pointed out.
+- **Stalled specs**, active specs whose directory has had no commit for 14 days. The agent puts each to you with its next task: do it now, record it as done, drop it, or abandon the spec.
+- **Drafts not started** for 14 days. The agent asks whether to start or abandon each.
+- **Todos due for review** (see Todos), five at a time, longest unreviewed first, so a backlog clears over a few checkpoints. The agent checks each against the code: it deletes those that are done and tells you, asks you about those that look obsolete, and confirms the rest with `mem todo priority`. It does this before new work unless you decide otherwise.
+
+A folder project's queue has todos only. Branches that are not merged and have had no commit for 14 days are listed separately, under ⏳ CHECK THESE.
 
 ### Todos
 

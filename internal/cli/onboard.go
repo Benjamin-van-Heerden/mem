@@ -216,6 +216,7 @@ type contextState struct {
 	critical         []string
 	knowledgeChanged bool
 	stale            bool
+	queue            queue
 	setup            setupState
 	baseMissing      int
 }
@@ -280,6 +281,9 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 			return
 		}
 	}
+	for _, line := range onboardQueueSteps(state.queue, false) {
+		step(line)
+	}
 	if state.active != nil {
 		step(fmt.Sprintf("Summarize where your active spec %s stands and name its next pending task.", state.active.Slug))
 	}
@@ -290,7 +294,7 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 		step("Mention that the codebase structure doc is out of date, and offer to refresh it with `mem structure`.")
 	}
 	if state.stale {
-		step("Go through each item under ⏳ CHECK THESE with the user: these records and branches have probably stopped being true. Update, complete, delete or keep each as they decide.")
+		step("Go through each branch under ⏳ CHECK THESE with the user: it has probably been forgotten. Merge, delete or keep each as they decide.")
 	}
 	sources := "the open specs, open todos and release status"
 	if r.SingleBranch {
@@ -300,6 +304,19 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 	step("Ask the user how they would like to proceed.")
 	lines = append(lines, "", "If the user has already said what to work on, confirm it briefly and continue with that instead of asking.", nameSession())
 	output.Instruction(out, lines...)
+}
+
+// onboardQueueSteps are the queue's steps at onboard: finished specs are bookkeeping and are completed whatever the
+// user has asked for; the rest is raised in the response, and the todo review comes before new work.
+func onboardQueueSteps(q queue, folder bool) []string {
+	steps := queueSteps(q, folder)
+	if len(q.finished) > 0 {
+		steps[0] += " Do this even when the user has already named other work: it is bookkeeping."
+	}
+	if len(q.review) > 0 {
+		steps[len(steps)-1] += " Do the review before taking up new work, unless the user decides otherwise."
+	}
+	return steps
 }
 
 // criticalTodoInstruction puts the critical todos ahead of other work, also when the user has already named some.

@@ -36,9 +36,8 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 		return state, err
 	}
 
-	var specs []work.Spec
 	if !p.Folder() {
-		if specs, err = writeSpecs(out, p, user, &state); err != nil {
+		if err = writeSpecs(out, p, user, &state); err != nil {
 			return state, err
 		}
 	}
@@ -60,8 +59,12 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 		}
 		table(out, rows)
 	}
+	if state.queue, err = readQueue(ctx, p, user, time.Now()); err != nil {
+		return state, err
+	}
+	writeQueue(out, state.queue)
 	if !p.Folder() {
-		state.stale = writeStaleness(ctx, out, p, specs, time.Now())
+		state.stale = writeStaleness(ctx, out, p, time.Now())
 	}
 
 	logs, err := work.Logs(p)
@@ -115,10 +118,10 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 }
 
 // writeSpecs renders the user's active specs in full and lists the other open ones.
-func writeSpecs(out io.Writer, p project.Project, user string, state *contextState) ([]work.Spec, error) {
+func writeSpecs(out io.Writer, p project.Project, user string, state *contextState) error {
 	specs, err := work.Specs(p, false)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var others [][]string
 	for i, s := range specs {
@@ -127,7 +130,7 @@ func writeSpecs(out io.Writer, p project.Project, user string, state *contextSta
 				state.active = &specs[i]
 			}
 			if err := renderSpec(out, p, s); err != nil {
-				return nil, err
+				return err
 			}
 			continue
 		}
@@ -139,7 +142,7 @@ func writeSpecs(out io.Writer, p project.Project, user string, state *contextSta
 	} else {
 		table(out, append([][]string{{"SLUG", "STATUS", "ASSIGNED", "TASKS", "TITLE"}}, others...))
 	}
-	return specs, nil
+	return nil
 }
 
 func writeStructure(ctx context.Context, out io.Writer, p project.Project) (structure.Drift, error) {

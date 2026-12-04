@@ -207,6 +207,9 @@ func renderFolderInstruction(out io.Writer, state contextState) {
 	if len(state.critical) > 0 {
 		step(criticalTodoInstruction(state.critical))
 	}
+	for _, line := range onboardQueueSteps(state.queue, true) {
+		step(line)
+	}
 	if state.drift.Missing {
 		step("Mention that there is no structure doc yet, and offer to create one with `mem structure`.")
 	}

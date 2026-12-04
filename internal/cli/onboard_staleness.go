@@ -11,30 +11,15 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
 	"github.com/Benjamin-van-Heerden/mem/internal/output"
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
-	"github.com/Benjamin-van-Heerden/mem/internal/work"
 )
 
-// Specs and branches that have not moved for this long have probably stopped being true: a spec that stalled,
-// a branch someone forgot.
-const (
-	staleSpec   = 14 * 24 * time.Hour
-	staleBranch = 14 * 24 * time.Hour
-)
+// A branch that has not moved for this long has probably been forgotten. Specs and todos that stood still are
+// raised under 🧹 QUEUE instead (queue.go).
+const staleBranch = 14 * 24 * time.Hour
 
-// writeStaleness lists records and branches that have probably stopped being true, and reports whether it listed
-// anything.
-func writeStaleness(ctx context.Context, out io.Writer, p project.Project, specs []work.Spec, now time.Time) bool {
-	var lines []string
-	for _, s := range specs {
-		if s.Meta.Status != work.SpecActive {
-			continue
-		}
-		last, err := git.Run(ctx, p.Root, "log", "-1", "--format=%ct", "--", p.Rel(s.Dir))
-		if unix, convErr := strconv.ParseInt(last, 10, 64); err == nil && convErr == nil && now.Sub(time.Unix(unix, 0)) > staleSpec {
-			lines = append(lines, fmt.Sprintf("Active spec %s (%s) has not changed for %s: no task completed and nothing added. Is it still being worked on, or should it be completed or abandoned?", s.Slug, orDash(s.Meta.AssignedTo), days(now.Sub(time.Unix(unix, 0)))))
-		}
-	}
-	lines = append(lines, staleBranches(ctx, p, now)...)
+// writeStaleness lists branches that have probably stopped being true, and reports whether it listed anything.
+func writeStaleness(ctx context.Context, out io.Writer, p project.Project, now time.Time) bool {
+	lines := staleBranches(ctx, p, now)
 	if len(lines) == 0 {
 		return false
 	}
