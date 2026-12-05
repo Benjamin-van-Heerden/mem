@@ -1,8 +1,9 @@
 ---
 title: Surface and stop forgotten dev servers
-status: draft
+status: active
+assigned_to: benjamin_van_heerden
 created_at: "2026-12-04T14:32:56+02:00"
-updated_at: "2026-12-04T14:32:56+02:00"
+updated_at: "2026-12-05T11:00:06+02:00"
 ---
 
 ## Overview
