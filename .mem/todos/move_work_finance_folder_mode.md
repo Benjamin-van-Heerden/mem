@@ -1,5 +1,6 @@
 ---
 title: Move work and finance into folder mode
+priority: medium
 created_at: "2026-11-01T15:13:25+02:00"
 ---
 
