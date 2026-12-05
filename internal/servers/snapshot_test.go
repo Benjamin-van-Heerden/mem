@@ -2,6 +2,7 @@ package servers
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,5 +87,29 @@ func TestCommandsAndAgesReadLikePsPrintsThem(t *testing.T) {
 		if got := parseElapsed(etime); got != want {
 			t.Errorf("parseElapsed(%q) = %v; want %v", etime, got, want)
 		}
+	}
+}
+
+func TestAServersTreeIsItsStopTargetAndEverythingUnderIt(t *testing.T) {
+	s := snapshot{procs: parseProcs(psFixture), self: 902}
+	if got := s.tree(911); !reflect.DeepEqual(got, []int{911, 912, 913}) {
+		t.Errorf("tree(bun) = %v; want bun, node and next-server, not the shell above them", got)
+	}
+	if got := s.tree(800); got != nil {
+		t.Errorf("tree(agent) = %v; want nothing: an agent is never stopped", got)
+	}
+	if got := s.tree(901); got != nil {
+		t.Errorf("tree(mem's shell) = %v; want nothing: mem's ancestors are never stopped", got)
+	}
+}
+
+func TestStoppingRefusesPidsThatAreNotListedAndStopsNothing(t *testing.T) {
+	found := []Server{{PID: 913, Stop: 911}, {PID: 914, Stop: 911}, {PID: 700, Stop: 700}}
+	if _, err := pick(found, []int{913, 501}); err == nil || !strings.Contains(err.Error(), "501") {
+		t.Errorf("pick with an unlisted pid: err = %v; want it named", err)
+	}
+	got, err := pick(found, []int{911, 914, 700})
+	if err != nil || len(got) != 2 || got[0].Stop != 911 || got[1].Stop != 700 {
+		t.Errorf("pick = %v, %v; want one target per tree, accepting the stop pid", got, err)
 	}
 }

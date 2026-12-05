@@ -56,16 +56,24 @@ const timeout = 3 * time.Second
 // Find lists the servers that run from roots: the repository and its worktrees. It works on macOS and Linux and
 // finds nothing elsewhere, or when lsof or ps is missing or fails, so that mem says nothing it has not seen.
 func Find(ctx context.Context, roots []string) []Server {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+	if !supported() {
 		return nil
 	}
+	_, found := look(ctx, roots)
+	return found
+}
+
+func supported() bool { return runtime.GOOS == "darwin" || runtime.GOOS == "linux" }
+
+// look takes the snapshot and the servers in it, with their connections and command lines.
+func look(ctx context.Context, roots []string) (snapshot, []Server) {
 	listening := parseListening(run(ctx, "lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-u", strconv.Itoa(os.Getuid()), "-F", "pn"))
 	if len(listening) == 0 {
-		return nil
+		return snapshot{}, nil
 	}
 	procs := parseProcs(run(ctx, "ps", "-A", "-o", "pid=,ppid=,etime=,%cpu=,comm="))
 	if len(procs) == 0 {
-		return nil
+		return snapshot{}, nil
 	}
 	// The working directories of the listeners and their ancestors decide which belong to the project and how far
 	// up the process to stop is.
@@ -79,7 +87,7 @@ func Find(ctx context.Context, roots []string) []Server {
 	s := snapshot{listening: listening, procs: procs, dirs: dirs, roots: realRoots(roots), self: os.Getpid()}
 	found := s.servers()
 	if len(found) == 0 {
-		return nil
+		return s, nil
 	}
 	pids := map[int]bool{}
 	for _, srv := range found {
@@ -96,7 +104,7 @@ func Find(ctx context.Context, roots []string) []Server {
 			found[i].Command = command
 		}
 	}
-	return found
+	return s, found
 }
 
 // run returns a command's output, or "" when it cannot run. lsof exits 1 when it finds nothing.
