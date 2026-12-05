@@ -98,7 +98,7 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 2. Leaves staging or production for the development branch, if the checkout is on one.
 3. Fetches and brings the branch up to date: fast-forward, or a rebase of commits that were never pushed. When that is not safe, as with a conflict, it changes nothing and explains the problem.
 4. Applies mem's updates: upgrades the project format, rewrites the managed block of `AGENTS.md`, this guide and `install.md`, keeps the hook entries and Git hooks in place, and syncs template items. It commits and pushes what it changed.
-5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, records that look stale, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
+5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), the dev servers running from the project (see Dev servers), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
 
 `mem sync` repeats step 3 at any time, pushes committed work and reports what teammates pushed since the last fetch.
 
@@ -155,10 +155,22 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - `mem spec new "<title>"` creates a draft. `mem task new "<title>" "<description>" --spec <spec>` adds a task.
 - `mem spec start <spec>` assigns the spec to you, marks it active and publishes that.
 - `mem task complete <task> "<notes>" <path>...` commits the named paths together with the task record. The task title is the commit subject and the notes are the body. It then syncs and pushes.
-- `mem spec complete <spec>` refuses while tasks are pending or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
+- `mem task drop <task> "<reason>"` records that a task will not be done, when the user decides so: the task becomes `dropped`, with the reason in its body. Only the task record is committed, then mem syncs and pushes. A dropped task counts as settled, so the spec can still be completed, and the decision stays in the spec's own record.
+- `mem spec complete <spec>` refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
-Onboard shows the active spec in full, with its pending tasks.
+Onboard shows the active spec in full, with its pending tasks. `mem spec new` and `mem spec start` name your other specs that are finished or stalled, so new spec work does not leave them behind.
+
+### The queue
+
+Specs and todos must not pile up, so onboard shows a 🧹 QUEUE of the records that have stood still, and its instruction tells the agent what to do with each:
+
+- **Finished specs**, open specs whose tasks are all completed or dropped. The agent checks each Success Criterion against the code and completes the spec without asking first, even when you have named other work, then tells you. A finished spec assigned to someone else is only pointed out.
+- **Stalled specs**, active specs whose directory has had no commit for 14 days. The agent puts each to you with its next task: do it now, record it as done, drop it, or abandon the spec.
+- **Drafts not started** for 14 days. The agent asks whether to start or abandon each.
+- **Todos due for review** (see Todos), five at a time, longest unreviewed first, so a backlog clears over a few checkpoints. The agent checks each against the code: it deletes those that are done and tells you, asks you about those that look obsolete, and confirms the rest with `mem todo priority`. It does this before new work unless you decide otherwise.
+
+A folder project's queue has todos only. Branches that are not merged and have had no commit for 14 days are listed separately, under ⏳ CHECK THESE.
 
 ### Todos
 
@@ -171,14 +183,16 @@ Each todo has a priority, which the agent chooses unless the user names one:
 - **medium**: ordinary work, and the priority of a todo that records none.
 - **low**: can wait.
 
-`mem todo new "<title>" "<description>" --priority <priority>` sets it, and `mem todo priority <todo> <priority>` changes it. Onboard, `mem todo list` and `mem log new` list todos most urgent first, oldest first within a priority, with their age.
+`mem todo new "<title>" "<description>" --priority <priority>` sets it, and `mem todo priority <todo> <priority>` changes it.
+
+A todo must not sit unread. `mem todo priority` also marks it reviewed (`reviewed_at`): setting a priority, even the same one, is how someone confirms after a review that the todo is still needed. A todo nobody has reviewed for 14 days, counted from its creation when it never was, is due for review. From then on it climbs one priority level for every further 14 days without a review (a medium todo shows as high at 28 days, a low one as medium at 28 and high at 42), and stops at high, because a critical todo takes over the next session. mem works the raised priority out when it shows and sorts todos, as `high (raised from medium)`, and never writes it to the file; a review puts the todo back at the priority it was given. Onboard, `mem todo list` and `mem log new` list todos most urgent first by that priority, the longest unreviewed first within a priority, with their age. Critical todos are only ever set by hand.
 
 ### Work logs
 
 A work log records a stretch of work as fact: its goal, what was done, decisions, the files affected and notes. It is never updated afterwards, so anything still open goes into a todo instead.
 
-- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task.
-- `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added or deleted, then syncs and pushes.
+- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos, the 🧹 QUEUE (see The queue) and the running dev servers (see Dev servers), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
+- `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes.
 - Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
 
@@ -216,16 +230,23 @@ Work lands on the development branch. Releases only fast-forward the staging and
 - `mem promote production` moves production to staging and tags the release with a summary of what shipped. `[release] notes`, `version_tags` and `production_pr` change how the release is named and recorded.
 - `mem deploy` does all of this in one step without notes or review. It is meant for the user to run.
 - Onboard reports the latest release, how far staging and development are ahead, and any commits on staging or production that development lacks.
+- After a release, `mem promote` and `mem deploy` list the project's dev servers (see Dev servers). A release needs none, so the agent stops the ones that are clearly safe to stop without asking: those its own session started, and detached ones nothing is connected to. The rest may be in use elsewhere and go to you.
 
 Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
 A single-branch project (`[git] single_branch = true`) has only its development branch and makes no releases: `mem promote` and `mem deploy` refuse.
 
+## Dev servers
+
+Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session) and the `kill` command that stops it, aimed at the wrapper that started it, such as `bun run dev`, so the whole tree stops.
+
+The agent keeps the servers its current work still needs without mentioning them, and asks you before stopping any other. A detached server is not necessarily abandoned: a local proxy runs that way on purpose, and its connections show that it is in use. Servers of other agent sessions that are still running are left to those sessions, and named only once they have run for a day or use over 25% CPU. Shells and agents are never stopped. After a release the rule is looser (see Branches and releases). Folder projects have no dev servers.
+
 ## Hooks
 
 **Agent hooks** put mem's state in front of the agent at the right moments. `init` and onboard keep mem's entries in each file and leave the rest alone:
 
-- In **Claude Code** (`.claude/settings.json`), `mem hook compact` runs after compaction. It catches up with the remote like `mem sync` and prints a short digest of the active work. `mem hook prompt` runs with each user message and prints the work-log nudge when one is called for.
+- In **Claude Code** (`.claude/settings.json`), `mem hook compact` runs after compaction. It catches up with the remote like `mem sync` and prints a short digest of the active work, naming your finished specs that are still open. `mem hook prompt` runs with each user message and prints the work-log nudge when one is called for. It also reminds the agent to complete your finished specs: once for each set of them, and again after a day while they stay open (`.mem/local/queue_nudge` remembers what it last said).
 - **Codex** (`.codex/hooks.json`) runs the same two hooks, but only in a trusted project, and only after each user has approved them in `/hooks`, in every checkout.
 - In **Cursor** (`.cursor/hooks.json`), `mem hook stop` runs at the end of a turn and asks for a work log when one is due.
 
