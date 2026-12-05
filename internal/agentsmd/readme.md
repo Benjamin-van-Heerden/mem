@@ -98,7 +98,7 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 2. Leaves staging or production for the development branch, if the checkout is on one.
 3. Fetches and brings the branch up to date: fast-forward, or a rebase of commits that were never pushed. When that is not safe, as with a conflict, it changes nothing and explains the problem.
 4. Applies mem's updates: upgrades the project format, rewrites the managed block of `AGENTS.md`, this guide and `install.md`, keeps the hook entries and Git hooks in place, and syncs template items. It commits and pushes what it changed.
-5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
+5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), the dev servers running from the project (see Dev servers), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
 
 `mem sync` repeats step 3 at any time, pushes committed work and reports what teammates pushed since the last fetch.
 
@@ -191,7 +191,7 @@ A todo must not sit unread. `mem todo priority` also marks it reviewed (`reviewe
 
 A work log records a stretch of work as fact: its goal, what was done, decisions, the files affected and notes. It is never updated afterwards, so anything still open goes into a todo instead.
 
-- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos and the 🧹 QUEUE (see The queue), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
+- `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos, the 🧹 QUEUE (see The queue) and the running dev servers (see Dev servers), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
 - `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes.
 - Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
@@ -234,6 +234,12 @@ Work lands on the development branch. Releases only fast-forward the staging and
 Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
 A single-branch project (`[git] single_branch = true`) has only its development branch and makes no releases: `mem promote` and `mem deploy` refuse.
+
+## Dev servers
+
+Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session) and the `kill` command that stops it, aimed at the wrapper that started it, such as `bun run dev`, so the whole tree stops.
+
+The agent keeps the servers its current work still needs without mentioning them, and asks you before stopping any other. A detached server is not necessarily abandoned: a local proxy runs that way on purpose, and its connections show that it is in use. Servers of other agent sessions that are still running are left to those sessions, and named only once they have run for a day or use over 25% CPU. Shells and agents are never stopped. Folder projects have no dev servers.
 
 ## Hooks
 

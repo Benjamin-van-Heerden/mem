@@ -63,6 +63,7 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 		return state, err
 	}
 	writeQueue(out, state.queue)
+	state.servers = writeServers(out, projectServers(ctx, p))
 	if !p.Folder() {
 		state.stale = writeStaleness(ctx, out, p, time.Now())
 	}

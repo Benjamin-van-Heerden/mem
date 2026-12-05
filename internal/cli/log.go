@@ -93,9 +93,13 @@ func (a *app) logNew() *cobra.Command {
 				return err
 			}
 			writeQueue(out, q)
+			running := writeServers(out, projectServers(cmd.Context(), p))
 			var lines []string
 			step := func(text string) { lines = append(lines, fmt.Sprintf("%d. %s", len(lines)+1, text)) }
 			for _, line := range logQueueSteps(q, p.Folder()) {
+				step(line)
+			}
+			for _, line := range serverSteps(running) {
 				step(line)
 			}
 			listed := "the files your commits since your last log and the uncommitted changes touched, from Git"

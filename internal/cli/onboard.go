@@ -14,6 +14,7 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/output"
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 	"github.com/Benjamin-van-Heerden/mem/internal/release"
+	"github.com/Benjamin-van-Heerden/mem/internal/servers"
 	"github.com/Benjamin-van-Heerden/mem/internal/structure"
 	"github.com/Benjamin-van-Heerden/mem/internal/work"
 	"github.com/spf13/cobra"
@@ -217,8 +218,10 @@ type contextState struct {
 	knowledgeChanged bool
 	stale            bool
 	queue            queue
-	setup            setupState
-	baseMissing      int
+	// servers are the dev servers listed under 🖥️ DEV SERVERS.
+	servers     []servers.Server
+	setup       setupState
+	baseMissing int
 }
 
 func renderReleases(out io.Writer, p project.Project, st release.Status) {
@@ -282,6 +285,9 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 		}
 	}
 	for _, line := range onboardQueueSteps(state.queue, false) {
+		step(line)
+	}
+	for _, line := range serverSteps(state.servers) {
 		step(line)
 	}
 	if state.active != nil {
