@@ -1,7 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +37,7 @@ func TestOnboardAndLogPointsListTheProjectsDevServers(t *testing.T) {
 			"🖥️ DEV SERVERS",
 			"913   3000",
 			"bun run dev",
-			"kill 911",
+			"Stop a server with `mem servers stop <pid>`",
 			"2 days",
 			"2 connections",
 			"detached",
@@ -42,13 +46,13 @@ func TestOnboardAndLogPointsListTheProjectsDevServers(t *testing.T) {
 			"keep the ones the work in progress still needs and say nothing about them",
 			"Tell the user about each detached server",
 			"stopping it may break something",
-			"Stop a server only once the user agrees, with the command in its STOP column.",
+			"Stop a server only once the user agrees, with `mem servers stop <pid>`. Never stop a process any other way.",
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%s lacks %q:\n%s", name, want, out)
 			}
 		}
-		if strings.Contains(out, "python3.12 -m main") {
+		if strings.Contains(out, "python3.12 -m main") || strings.Contains(out, "kill ") {
 			t.Fatalf("%s names another live session's quiet server:\n%s", name, out)
 		}
 	}
@@ -58,7 +62,7 @@ func TestQuietServersOfOtherSessionsAskForNothing(t *testing.T) {
 	mine, _ := sharedProject(t)
 	useServers(t, runningServers[3:])
 	out := onboardContext(t, mine)
-	if !strings.Contains(out, "1 more server(s) from other agent sessions") || strings.Contains(out, "STOP column") {
+	if !strings.Contains(out, "1 more server(s) from other agent sessions") || strings.Contains(out, "mem servers stop") {
 		t.Fatalf("onboard with only another session's fresh server:\n%s", out)
 	}
 
@@ -91,12 +95,46 @@ func TestReleasesStopTheServersThatAreClearlySafeToStop(t *testing.T) {
 	for name, out := range map[string]string{"promote staging": mem(t, mine, "promote", "staging"), "deploy": mem(t, mine, "deploy")} {
 		for _, want := range []string{
 			"🖥️ DEV SERVERS",
-			"A release needs no dev servers: stop vite (pid 650), bun run dev (pid 913) now, without asking",
+			"A release needs no dev servers: stop vite (pid 650), bun run dev (pid 913) now, without asking, with `mem servers stop 650 913`",
 			"Name the other servers under 🖥️ DEV SERVERS to the user (node portless proxy start --port 1355 (pid 700), ssh -L 35433:localhost:5432 db (pid 802))",
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%s lacks %q:\n%s", name, want, out)
 			}
+		}
+	}
+}
+
+func TestServersStopReportsWhatStoppedAndFailsOnWhatDidNot(t *testing.T) {
+	mine, _ := sharedProject(t)
+	var asked []int
+	previous := stopServers
+	stopServers = func(_ context.Context, roots []string, pids []int) ([]servers.Result, error) {
+		asked = pids
+		if slices.Contains(pids, 4242) {
+			return nil, errors.New("not a dev server of this project: 4242; nothing was stopped")
+		}
+		return []servers.Result{
+			{Server: runningServers[0], Tree: []int{911, 912, 913}, Outcome: servers.ForceStopped},
+			{Server: runningServers[1], Tree: []int{700}, Alive: []int{700}, Outcome: servers.NotStopped},
+		}, nil
+	}
+	t.Cleanup(func() { stopServers = previous })
+
+	if err := memErr(t, mine, "servers", "stop", "913", "4242"); err == nil || !strings.Contains(err.Error(), "4242") {
+		t.Fatalf("stopping an unlisted pid: err = %v", err)
+	}
+	cmd := New()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"servers", "stop", "913", "700", "--dir", mine})
+	err := cmd.Execute()
+	if err == nil || !reflect.DeepEqual(asked, []int{913, 700}) {
+		t.Fatalf("err = %v, pids = %v; want a failure for the server that still runs", err, asked)
+	}
+	for _, want := range []string{"✔ Stopped bun run dev (pid 913, port 3000): processes 911, 912, 913, some only by SIGKILL", "✘ Could not stop node portless proxy start --port 1355 (pid 700, port 1355): processes 700 still run."} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output lacks %q:\n%s", want, out.String())
 		}
 	}
 }

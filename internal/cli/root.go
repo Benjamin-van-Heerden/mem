@@ -50,13 +50,14 @@ func New() *cobra.Command {
 		a.templateCommand(),
 		a.hookCommand(),
 		a.importCommand(),
+		a.serversCommand(),
 	)
 	return root
 }
 
 // notInFolder lists the commands a folder project has no use for, whole groups by their first word.
 var notInFolder = map[string]bool{
-	"sync": true, "check": true, "promote": true, "deploy": true, "import": true, "template": true, "spec": true, "task": true,
+	"sync": true, "check": true, "promote": true, "deploy": true, "import": true, "template": true, "spec": true, "task": true, "servers": true,
 	"log commit": true, "hook pre-push": true, "hook pre-commit": true, "hook post-commit": true,
 }
 

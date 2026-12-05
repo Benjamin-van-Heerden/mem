@@ -12,10 +12,14 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/output"
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 	"github.com/Benjamin-van-Heerden/mem/internal/servers"
+	"github.com/spf13/cobra"
 )
 
-// findServers is servers.Find; tests that do not run in parallel replace it with a fixed list.
-var findServers = servers.Find
+// findServers and stopServers are servers.Find and servers.Stop; tests that do not run in parallel replace them.
+var (
+	findServers = servers.Find
+	stopServers = servers.Stop
+)
 
 // Another live session's server is left to that session, and only named when it has run this long or works this
 // hard, since its session may sit idle and never reach a log point.
@@ -54,11 +58,13 @@ func writeServers(out io.Writer, list []servers.Server) []servers.Server {
 	if len(visible) > 0 {
 		fmt.Fprintln(out, "These processes listen on a port and run from this project or its worktrees.")
 		fmt.Fprintln(out)
-		rows := [][]string{{"PID", "PORTS", "RUNNING", "CPU", "IN USE", "STARTED BY", "COMMAND", "STOP"}}
+		rows := [][]string{{"PID", "PORTS", "RUNNING", "CPU", "IN USE", "STARTED BY", "COMMAND"}}
 		for _, s := range visible {
-			rows = append(rows, []string{strconv.Itoa(s.PID), ports(s.Ports), duration(s.Age), fmt.Sprintf("%.1f%%", s.CPU), connections(s.Incoming), owner(s), s.Command, fmt.Sprintf("kill %d", s.Stop)})
+			rows = append(rows, []string{strconv.Itoa(s.PID), ports(s.Ports), duration(s.Age), fmt.Sprintf("%.1f%%", s.CPU), connections(s.Incoming), owner(s), s.Command})
 		}
 		table(out, rows)
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, "Stop a server with `mem servers stop <pid>`: it stops the process that started it and everything under it, and confirms what stopped.")
 	}
 	if quiet > 0 {
 		if len(visible) > 0 {
@@ -82,7 +88,7 @@ func serverSteps(visible []servers.Server) []string {
 		steps = append(steps, "Servers under 🖥️ DEV SERVERS started by another agent session that is still running belong to that session: name them to the user, since they have run for a day or work hard, and stop one only if the user wants it stopped.")
 	}
 	if len(steps) > 0 {
-		steps = append(steps, "Stop a server only once the user agrees, with the command in its STOP column. Never stop a shell, an agent or anything not listed.")
+		steps = append(steps, "Stop a server only once the user agrees, with `mem servers stop <pid>`. Never stop a process any other way.")
 	}
 	return steps
 }
@@ -91,23 +97,76 @@ func serverSteps(visible []servers.Server) []string {
 // clearly safe to stop, this session's and detached ones nothing is connected to, are stopped without asking; the
 // rest may be in use elsewhere and go to the user.
 func promotionSteps(visible []servers.Server) []string {
-	var safe, rest []string
+	var safe, pids, rest []string
 	for _, s := range visible {
 		name := fmt.Sprintf("%s (pid %d)", s.Command, s.PID)
 		if s.Owner == servers.OwnerThisSession || (s.Owner == servers.OwnerDetached && s.Incoming == 0) {
 			safe = append(safe, name)
+			pids = append(pids, strconv.Itoa(s.PID))
 		} else {
 			rest = append(rest, name)
 		}
 	}
 	var steps []string
 	if len(safe) > 0 {
-		steps = append(steps, fmt.Sprintf("A release needs no dev servers: stop %s now, without asking, with the command in each one's STOP column, and tell the user what you stopped.", strings.Join(safe, ", ")))
+		steps = append(steps, fmt.Sprintf("A release needs no dev servers: stop %s now, without asking, with `mem servers stop %s`, and tell the user what it reports stopping.", strings.Join(safe, ", "), strings.Join(pids, " ")))
 	}
 	if len(rest) > 0 {
-		steps = append(steps, fmt.Sprintf("Name the other servers under 🖥️ DEV SERVERS to the user (%s): they are in use or belong to another agent session. Stop one only if the user wants it stopped. Never stop a shell, an agent or anything not listed.", strings.Join(rest, ", ")))
+		steps = append(steps, fmt.Sprintf("Name the other servers under 🖥️ DEV SERVERS to the user (%s): they are in use or belong to another agent session. Stop one only if the user wants it stopped, with `mem servers stop <pid>`.", strings.Join(rest, ", ")))
 	}
 	return steps
+}
+
+func (a *app) serversCommand() *cobra.Command {
+	cmd := &cobra.Command{Use: "servers", Short: "Stop the project's dev servers"}
+	cmd.AddCommand(a.serversStop())
+	return cmd
+}
+
+func (a *app) serversStop() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop <pid>...",
+		Short: "Stop dev servers listed under 🖥️ DEV SERVERS",
+		Long:  "Stops each dev server named by the PID that 🖥️ DEV SERVERS lists for it, together with the process that started it, such as `bun run dev`, and every process under that one: SIGTERM first, then SIGKILL for whatever still runs 5 seconds later. mem looks the servers up again first and refuses, stopping nothing, when a pid is not one of the dev servers of the project and its worktrees right now, so a reused pid, a shell, an agent or anything else on the machine is never signalled. Works on macOS and Linux.",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			pids := make([]int, len(args))
+			for i, arg := range args {
+				pid, err := strconv.Atoi(arg)
+				if err != nil || pid <= 0 {
+					return fmt.Errorf("%q is not a pid", arg)
+				}
+				pids[i] = pid
+			}
+			p, err := a.project(cmd)
+			if err != nil {
+				return err
+			}
+			results, err := stopServers(cmd.Context(), git.Worktrees(cmd.Context(), p.Root), pids)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			output.Section(out, "🛑 DEV SERVERS STOPPED")
+			failed := 0
+			for _, r := range results {
+				name := fmt.Sprintf("%s (pid %d, port %s)", r.Server.Command, r.Server.PID, ports(r.Server.Ports))
+				switch r.Outcome {
+				case servers.Stopped:
+					fmt.Fprintf(out, "✔ Stopped %s: processes %s.\n", name, pidText(r.Tree))
+				case servers.ForceStopped:
+					fmt.Fprintf(out, "✔ Stopped %s: processes %s, some only by SIGKILL after ignoring SIGTERM.\n", name, pidText(r.Tree))
+				default:
+					failed++
+					fmt.Fprintf(out, "✘ Could not stop %s: processes %s still run.\n", name, pidText(r.Alive))
+				}
+			}
+			if failed > 0 {
+				return fmt.Errorf("%d server(s) could not be stopped", failed)
+			}
+			return nil
+		},
+	}
 }
 
 func count(list []servers.Server, o servers.Owner) int {
@@ -132,12 +191,16 @@ func owner(s servers.Server) string {
 	return "outside an agent session"
 }
 
-func ports(list []int) string {
+func ports(list []int) string { return numbers(list, ",") }
+
+func pidText(pids []int) string { return numbers(pids, ", ") }
+
+func numbers(list []int, sep string) string {
 	text := make([]string, len(list))
-	for i, p := range list {
-		text[i] = strconv.Itoa(p)
+	for i, n := range list {
+		text[i] = strconv.Itoa(n)
 	}
-	return strings.Join(text, ",")
+	return strings.Join(text, sep)
 }
 
 func connections(n int) string {
