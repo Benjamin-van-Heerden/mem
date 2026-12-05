@@ -62,6 +62,25 @@ func MainCheckout(ctx context.Context, root string) string {
 	return strings.TrimSpace(strings.TrimPrefix(first, "worktree "))
 }
 
+// Worktrees lists the paths of every working tree of the repository, the main one first; just root when Git cannot
+// list them.
+func Worktrees(ctx context.Context, root string) []string {
+	list, err := Run(ctx, root, "worktree", "list", "--porcelain")
+	if err != nil {
+		return []string{root}
+	}
+	var paths []string
+	for line := range strings.SplitSeq(list, "\n") {
+		if path, ok := strings.CutPrefix(line, "worktree "); ok {
+			paths = append(paths, strings.TrimSpace(path))
+		}
+	}
+	if len(paths) == 0 {
+		return []string{root}
+	}
+	return paths
+}
+
 func CurrentBranch(ctx context.Context, root string) string {
 	branch, _ := Run(ctx, root, "branch", "--show-current")
 	return branch

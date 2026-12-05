@@ -119,3 +119,21 @@ func write(t *testing.T, root, rel, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorktreesListsTheMainCheckoutAndLinkedOnes(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	repo, linked := filepath.Join(base, "repo"), filepath.Join(base, "feature")
+	mustRun(t, base, "init", "--quiet", "-b", "dev", repo)
+	mustRun(t, repo, "config", "user.name", "Test")
+	mustRun(t, repo, "config", "user.email", "test@example.com")
+	write(t, repo, "code.go", "package main\n")
+	mustRun(t, repo, "add", ".")
+	mustRun(t, repo, "commit", "--quiet", "-m", "init")
+	mustRun(t, repo, "worktree", "add", "--quiet", "-b", "feature", linked)
+
+	got := Worktrees(context.Background(), linked)
+	if len(got) != 2 || filepath.Base(got[0]) != "repo" || filepath.Base(got[1]) != "feature" {
+		t.Fatalf("worktrees = %v", got)
+	}
+}
