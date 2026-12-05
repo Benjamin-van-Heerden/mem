@@ -96,6 +96,7 @@ Nothing deploys from the development branch. Releases move the staging and produ
 - Preserve changes you did not make and incorporate them into your understanding.
 - Keep local artifacts, secrets and generated files out of the working tree or in `.gitignore`.
 - When the user asks you to stop, stop immediately and wait for instructions.
+- Stop the dev servers you start once the work no longer needs them. Onboard, log points and releases list the project's running servers under 🖥️ DEV SERVERS: stop others only as their output says, and only with the user's agreement where it asks for it.
 - Keep commit messages descriptive, without agent names or co-authorship attribution.
 
 ---
