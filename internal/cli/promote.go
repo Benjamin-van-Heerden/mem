@@ -136,11 +136,13 @@ func (a *app) promoteCommand() *cobra.Command {
 				}
 				fmt.Fprintf(out, "Released %s: %s/%s is now at %s, tagged with %s.\n", pl.Tag, remote, pl.Branch, pl.To[:7], tagged)
 				printLine(out, local)
-				output.Instruction(out, "Tell the user the release is out. Where CI deploys production, check the deployment before reporting it as live.")
+				running := writeServers(out, projectServers(ctx, p))
+				output.Instruction(out, append([]string{"Tell the user the release is out. Where CI deploys production, check the deployment before reporting it as live."}, promotionSteps(running)...)...)
 			} else {
 				fmt.Fprintf(out, "%s/%s is now at %s.\n", remote, pl.Branch, pl.To[:7])
 				printLine(out, local)
-				output.Instruction(out, "Tell the user staging is updated. If this project deploys staging, check the preview before releasing; release with `mem promote production` when the user asks for it.")
+				running := writeServers(out, projectServers(ctx, p))
+				output.Instruction(out, append([]string{"Tell the user staging is updated. If this project deploys staging, check the preview before releasing; release with `mem promote production` when the user asks for it."}, promotionSteps(running)...)...)
 			}
 			return nil
 		},

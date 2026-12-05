@@ -230,6 +230,7 @@ Work lands on the development branch. Releases only fast-forward the staging and
 - `mem promote production` moves production to staging and tags the release with a summary of what shipped. `[release] notes`, `version_tags` and `production_pr` change how the release is named and recorded.
 - `mem deploy` does all of this in one step without notes or review. It is meant for the user to run.
 - Onboard reports the latest release, how far staging and development are ahead, and any commits on staging or production that development lacks.
+- After a release, `mem promote` and `mem deploy` list the project's dev servers (see Dev servers). A release needs none, so the agent stops the ones that are clearly safe to stop without asking: those its own session started, and detached ones nothing is connected to. The rest may be in use elsewhere and go to you.
 
 Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
@@ -239,7 +240,7 @@ A single-branch project (`[git] single_branch = true`) has only its development 
 
 Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session) and the `kill` command that stops it, aimed at the wrapper that started it, such as `bun run dev`, so the whole tree stops.
 
-The agent keeps the servers its current work still needs without mentioning them, and asks you before stopping any other. A detached server is not necessarily abandoned: a local proxy runs that way on purpose, and its connections show that it is in use. Servers of other agent sessions that are still running are left to those sessions, and named only once they have run for a day or use over 25% CPU. Shells and agents are never stopped. Folder projects have no dev servers.
+The agent keeps the servers its current work still needs without mentioning them, and asks you before stopping any other. A detached server is not necessarily abandoned: a local proxy runs that way on purpose, and its connections show that it is in use. Servers of other agent sessions that are still running are left to those sessions, and named only once they have run for a day or use over 25% CPU. Shells and agents are never stopped. After a release the rule is looser (see Branches and releases). Folder projects have no dev servers.
 
 ## Hooks
 

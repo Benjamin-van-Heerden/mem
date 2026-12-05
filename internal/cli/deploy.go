@@ -50,6 +50,9 @@ func (a *app) deployCommand() *cobra.Command {
 					return err
 				}
 			}
+			if steps := promotionSteps(writeServers(out, projectServers(ctx, p))); len(steps) > 0 {
+				output.Instruction(out, steps...)
+			}
 			return nil
 		},
 	}

@@ -81,3 +81,22 @@ func TestFolderProjectsNeverLookForServers(t *testing.T) {
 	mem(t, root, "onboard", "--offline")
 	mem(t, root, "log", "new")
 }
+
+func TestReleasesStopTheServersThatAreClearlySafeToStop(t *testing.T) {
+	mine, _ := sharedProject(t)
+	idle := servers.Server{PID: 650, Ports: []int{4000}, Command: "vite", Age: 30 * time.Hour, Owner: servers.OwnerDetached, Stop: 650}
+	useServers(t, append([]servers.Server{idle}, runningServers...))
+	commit(t, mine, "feature.txt")
+
+	for name, out := range map[string]string{"promote staging": mem(t, mine, "promote", "staging"), "deploy": mem(t, mine, "deploy")} {
+		for _, want := range []string{
+			"🖥️ DEV SERVERS",
+			"A release needs no dev servers: stop vite (pid 650), bun run dev (pid 913) now, without asking",
+			"Name the other servers under 🖥️ DEV SERVERS to the user (node portless proxy start --port 1355 (pid 700), ssh -L 35433:localhost:5432 db (pid 802))",
+		} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("%s lacks %q:\n%s", name, want, out)
+			}
+		}
+	}
+}
