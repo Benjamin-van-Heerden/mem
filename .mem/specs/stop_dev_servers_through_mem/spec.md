@@ -1,8 +1,9 @@
 ---
 title: Stop dev servers through mem
-status: draft
+status: active
+assigned_to: benjamin_van_heerden
 created_at: "2026-12-05T14:52:07+02:00"
-updated_at: "2026-12-05T14:52:07+02:00"
+updated_at: "2026-12-05T15:22:31+02:00"
 ---
 
 ## Overview
