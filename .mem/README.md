@@ -30,7 +30,7 @@ AGENTS.md                  agent instructions: mem's managed block, the project 
 .cursor/hooks.json         Cursor hook
 ```
 
-Everything here except `.mem/local/` is committed and shared. Most of these appear only once something uses them: `init` writes the config, the two guides, `AGENTS.md`, the hook files and the `.gitignore` entry, and the rest arrives with `mem structure`, the first spec, todo or log, a template, or a file you add yourself.
+Everything here except `.mem/local/` is committed and shared. Most of these appear only once something uses them: `init` writes the config, the two guides, `AGENTS.md`, the hook files and the `.gitignore` entry, along with any template items and setup, then commits them on the development branch as "Set up mem" and pushes it. A file that already had uncommitted edits stays out of that commit, for you to commit with them. The rest arrives with `mem structure`, the first spec, todo or log, a template, or a file you add yourself.
 
 ### AGENTS.md
 
