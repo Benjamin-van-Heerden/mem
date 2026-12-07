@@ -1,7 +1,7 @@
 package servers
 
 import (
-	"path/filepath"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,19 +34,21 @@ var (
 )
 
 func name(comm string) string {
-	return strings.TrimPrefix(filepath.Base(comm), "-")
+	return strings.TrimPrefix(path.Base(comm), "-")
 }
 
 func (s snapshot) isAgent(pid int) bool { return agents[name(s.procs[pid].comm)] }
 func (s snapshot) isShell(pid int) bool { return shells[name(s.procs[pid].comm)] }
 
+// inRoots, like the parsers below, works on slash-separated paths with package path rather than filepath: lsof and ps
+// only run on Unix, and this keeps the logic the same, and its tests passing, on every OS.
 func (s snapshot) inRoots(pid int) bool {
 	dir, ok := s.dirs[pid]
 	if !ok {
 		return false
 	}
 	for _, root := range s.roots {
-		if dir == root || strings.HasPrefix(dir, root+string(filepath.Separator)) {
+		if dir == root || strings.HasPrefix(dir, root+"/") {
 			return true
 		}
 	}
@@ -147,7 +149,7 @@ func parseDirs(out string) map[int]string {
 		case strings.HasPrefix(line, "p"):
 			pid, _ = strconv.Atoi(line[1:])
 		case strings.HasPrefix(line, "n") && pid > 0:
-			dirs[pid] = filepath.Clean(line[1:])
+			dirs[pid] = path.Clean(line[1:])
 		}
 	}
 	return dirs
@@ -209,7 +211,7 @@ func shorten(command string) string {
 	fields := strings.Fields(command)
 	for i, f := range fields {
 		if strings.HasPrefix(f, "/") {
-			fields[i] = filepath.Base(f)
+			fields[i] = path.Base(f)
 		}
 	}
 	short := strings.Join(fields, " ")
