@@ -160,7 +160,7 @@ Two layers:
 
 ## Structure doc
 
-`.mem/structure.md` is a living document: agents keep it current incrementally rather than regenerating it.
+`.mem/structure.md` is a living document: agents keep it current incrementally rather than regenerating it. It is a map, not a manual: a few lines per module naming the files to start from, flows as arrow chains, and a Common Changes section routing typical changes to the files they touch. Behaviour, edge cases and history stay in the code and docs, and an update replaces what changed rather than appending, so the doc does not grow into a change log that every onboard pays for. The schema 5 patch records a critical todo for Git projects whose doc predates this shape (no Common Changes section).
 
 - `mem structure` without an existing file scaffolds the template, prints a file tree and instructs a full research pass.
 - With an existing file, it lists code changes since the baseline and instructs the agent to update only the affected sections.

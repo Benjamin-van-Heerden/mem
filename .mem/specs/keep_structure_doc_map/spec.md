@@ -24,6 +24,7 @@ This spec gives the doc an explicit level of detail in the template, the creatio
 - Git projects' template has a Common Changes section, which routes typical tasks to the files they touch.
 - Updates keep the level of detail: replace rather than append, and drop what the code already says.
 - This repository's `.mem/structure.md` follows the new shape, at roughly 10–15 KB, with the stale facts fixed.
+- Existing Git projects are migrated: their next onboard records a critical todo to reshape their structure doc to the new requirements.
 
 ## Technical Approach
 
@@ -67,6 +68,37 @@ Rewrite it to the new shape. Work from the code and `docs/design.md`, not from t
   - CI on `test` (Ubuntu, macOS, Windows) runs beside the release and blocks nothing; releases do not wait for it.
 - **Size:** about 10–15 KB. That is a target for this rewrite, not a rule mem checks.
 
+### Migrating existing projects: schema 5
+
+Added on 2026-12-07 at the user's request. Every other project's agent must reshape its doc. mem already handles a change like this with a schema patch that records a critical todo: the schema 3 runnables review is the precedent. Onboard leads with open critical todos.
+
+- `project.Schema` becomes 5. `patches[4]` is `reshapeStructureDoc` in `internal/project/patches.go`.
+- The patch writes `.mem/todos/reshape_structure_doc.md` with `priority: critical` and returns its path, so onboard publishes it as it does the runnables todo. It skips when:
+  - the project is a folder project, whose template did not change;
+  - `.mem/structure.md` is missing, in which case `mem structure` creates the new template;
+  - the doc already has a `## Common Changes` heading, as this repository's does;
+  - the todo file already exists.
+- The todo is self-contained, since an agent acts on it in another project. It says what changed and gives the requirements:
+  - a map, not a manual;
+  - two to four lines per module, naming the files and names to start from;
+  - Data Flow as arrow chains;
+  - a Common Changes section after Data Flow, routing typical changes to the files they touch and what must change with them;
+  - behaviour, edge cases and history left to the code and docs;
+  - stale facts checked against the code.
+
+  It tells the agent to rewrite the doc from the code, show the user, commit the doc with the todo's deletion, and points to `.mem/README.md`'s structure doc section.
+- Tests:
+  - a CLI test where onboard upgrades a schema 4 project with an old-style doc, leads with the critical todo, and the todo reaches a teammate;
+  - a project without a doc, or with a Common Changes heading, gets no todo;
+  - a folder project gets none.
+
+  Update the tests that pin `schema = 4` and "Upgraded the project format to schema 4.".
+- Docs:
+  - `readme.md`'s structure doc section: upgraded projects get the todo;
+  - the config example's schema number;
+  - `docs/status.md`;
+  - `.mem/structure.md` only if a route changes.
+
 ### Tests
 
 - `internal/structure`: if a test pins the template's sections, extend it with Common Changes.
@@ -84,11 +116,12 @@ Rewrite it to the new shape. Work from the code and `docs/design.md`, not from t
   - has no line over about 600 characters;
   - is about 10–15 KB;
   - states the CI and `mem check` facts correctly.
+- Onboard of a schema 4 Git project whose structure doc lacks `## Common Changes` upgrades it to schema 5 and records the critical `reshape_structure_doc` todo, published with the upgrade. Folder projects, projects without a doc, and docs that already have Common Changes get none.
 - No size check or warning is added anywhere.
 - Focused tests pass, and `mem check` passes.
 
 ## Notes
 
 - Decided with the user on 2026-12-07: keep the doc, and improve its shape and contents as above, with no size guard.
-- Existing projects' docs are not rewritten automatically. The new update rule moves them toward the shape as they change, and `mem structure` on a missing doc creates the new template.
+- Existing projects' docs are not rewritten by mem itself. The schema 5 patch records a critical todo, and each project's agent reshapes its doc from its own code (the user, 2026-12-07).
 - The rule from 2026-12-07 still applies: agents read mem's output, including the onboard context file, in full. This spec cuts what there is to read rather than letting agents skip it.

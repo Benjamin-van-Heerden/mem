@@ -16,6 +16,7 @@ var patches = map[int]func(p *Project) ([]string, error){
 	1: dropTodoClaims,
 	2: moveRunnablesToConfig,
 	3: prioritiseRunnablesReview,
+	4: reshapeStructureDoc,
 }
 
 // Upgrade applies pending patches and records the new schema, updating p's config to match. It returns the schemas
@@ -134,6 +135,61 @@ func prioritiseRunnablesReview(p *Project) ([]string, error) {
 		return nil, err
 	}
 	return []string{p.Rel(path)}, nil
+}
+
+const structureTodoFile = "reshape_structure_doc.md"
+
+// reshapeStructureDoc upgrades to schema 5, whose structure doc is a map at a fixed level of detail with a Common
+// Changes section. Docs written to the earlier template tend to grow into function-level change logs, so a critical
+// todo asks the project's agent to reshape its doc. A doc that already has Common Changes was written to the new
+// template; folder projects keep their own template, which did not change, and a project without a doc gets the new
+// template from `mem structure`.
+func reshapeStructureDoc(p *Project) ([]string, error) {
+	if p.Folder() {
+		return nil, nil
+	}
+	doc, err := os.ReadFile(p.Path("structure.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(strings.ReplaceAll(string(doc), "\r\n", "\n"), "\n## Common Changes\n") {
+		return nil, nil
+	}
+	todo := p.Path("todos", structureTodoFile)
+	if _, err := os.Stat(todo); err == nil {
+		return nil, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(todo), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(todo, []byte(structureTodo(time.Now())), 0o644); err != nil {
+		return nil, err
+	}
+	return []string{p.Rel(todo)}, nil
+}
+
+func structureTodo(now time.Time) string {
+	return fmt.Sprintf(`---
+title: Reshape the structure doc into a map
+priority: critical
+created_at: %q
+---
+
+mem now asks for `+"`.mem/structure.md`"+` to be a map of the codebase, not a manual. Every session reads it in full at onboard, and docs written to the earlier template tend to grow, one change at a time, into lists of functions, flags and edge cases that bury the map and go stale. `+"`.mem/README.md`"+` (The structure doc) describes the new shape.
+
+Rewrite the doc from the code to these requirements:
+
+- Sections: Overview, Tech Stack, Directory Layout, Key Modules, Data Flow, Common Changes (new), Entry Points, Commands and Workflows, External Interfaces, Tests and Verification, Conventions and Patterns. Omit those that do not apply.
+- Key Modules: two to four lines per module: what it is for, the files to start from, and what it depends on. Name main types or functions only where they are the way in.
+- Data Flow: the main paths as short arrow chains (a → b → c), not every branch or edge case.
+- Common Changes: typical changes and where they happen, with what must change alongside them, such as registration, docs or tests. For example: add an API endpoint → its route file, the router it is registered in, its tests.
+- Leave behaviour, edge cases and history to the code and docs. Check every remaining fact against the code and drop or fix what is stale.
+
+Show the user the rewritten doc and ask whether it is accurate, then commit it together with the deletion of this todo (`+"`mem todo delete reshape_structure_doc`"+`).
+`, now.Format(time.RFC3339))
 }
 
 func codeList(names []string) string {

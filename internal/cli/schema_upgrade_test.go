@@ -16,7 +16,7 @@ func TestOnboardUpgradesASchema2ProjectsChecksAndRunnables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, mine, ".mem/config.toml", strings.Replace(string(data), "schema = 4", "schema = 2", 1)+"\n[precommit]\ncommands = ['git rev-parse HEAD']\n")
+	writeFile(t, mine, ".mem/config.toml", strings.Replace(string(data), "schema = 5", "schema = 2", 1)+"\n[precommit]\ncommands = ['git rev-parse HEAD']\n")
 	writeFile(t, mine, ".mem/runnables/routes", "#!/bin/sh\necho 'GET /orders'\n")
 	if err := os.Chmod(filepath.Join(mine, ".mem", "runnables", "routes"), 0o755); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestOnboardUpgradesASchema2ProjectsChecksAndRunnables(t *testing.T) {
 		t.Fatalf("a project not yet upgraded should still run its checks:\n%s", out)
 	}
 	out := mem(t, mine, "onboard", "--offline")
-	if !strings.Contains(out, "Upgraded the project format to schema 4.") {
+	if !strings.Contains(out, "Upgraded the project format to schema 5.") {
 		t.Fatalf("onboard did not upgrade:\n%s", out)
 	}
 	if runtime.GOOS != "windows" && !strings.Contains(out, "GET /orders") {
@@ -77,7 +77,7 @@ func TestOnboardMakesARunnablesReviewFromSchema3Critical(t *testing.T) {
 		t.Fatal(err)
 	}
 	// mem v0.15.0 wrote this todo without a priority.
-	writeFile(t, mine, ".mem/config.toml", strings.Replace(string(data), "schema = 4", "schema = 3", 1))
+	writeFile(t, mine, ".mem/config.toml", strings.Replace(string(data), "schema = 5", "schema = 3", 1))
 	writeFile(t, mine, ".mem/todos/review_runnables_config.md", "---\ntitle: Review the runnables moved into the config\ncreated_at: \"2026-11-14T09:00:00+02:00\"\n---\n\nGo through them.\n")
 	run(t, mine, "add", "--all")
 	run(t, mine, "commit", "--quiet", "-m", "A project upgraded by v0.15.0")
@@ -92,5 +92,63 @@ func TestOnboardMakesARunnablesReviewFromSchema3Critical(t *testing.T) {
 	}
 	if status := run(t, mine, "status", "--porcelain"); status != "" {
 		t.Fatalf("the upgrade was not committed:\n%s", status)
+	}
+}
+
+// asSchema4 rewrites a project's config to schema 4, as mem v0.18 left it.
+func asSchema4(t *testing.T, root string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, ".mem", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, ".mem/config.toml", strings.Replace(string(data), "schema = 5", "schema = 4", 1))
+}
+
+func TestOnboardAsksToReshapeAStructureDocWrittenToTheOldTemplate(t *testing.T) {
+	t.Parallel()
+	mine, teammate := sharedProject(t)
+	asSchema4(t, mine)
+	writeFile(t, mine, ".mem/structure.md", "# Codebase and Structure\n\n## Key Modules\n\n- **`internal/cli`**: `New`, `app`, `publish`, `table`, and every helper they call.\n")
+	run(t, mine, "add", "--all")
+	run(t, mine, "commit", "--quiet", "-m", "A project from schema 4")
+	run(t, mine, "push", "--quiet")
+
+	out := mem(t, mine, "onboard", "--offline")
+	if !strings.Contains(out, "Critical todos are open: Reshape the structure doc into a map (reshape_structure_doc).") {
+		t.Fatalf("onboard does not lead with the reshape todo:\n%s", out)
+	}
+	if status := run(t, mine, "status", "--porcelain"); status != "" {
+		t.Fatalf("the upgrade was not committed:\n%s", status)
+	}
+	mem(t, mine, "sync")
+	run(t, teammate, "pull", "--quiet")
+	todo, err := os.ReadFile(filepath.Join(teammate, ".mem", "todos", "reshape_structure_doc.md"))
+	if err != nil || !strings.Contains(string(todo), "priority: critical") || !strings.Contains(string(todo), "Common Changes: typical changes") {
+		t.Fatalf("the reshape todo did not reach the teammate (%v):\n%s", err, todo)
+	}
+}
+
+func TestOnlyOldStructureDocsInGitProjectsAreAskedToReshape(t *testing.T) {
+	t.Parallel()
+	for name, doc := range map[string]string{"no doc": "", "a doc with Common Changes": "# Codebase and Structure\n\n## Data Flow\n\n- a → b\n\n## Common Changes\n\n- Add a command → `cli/`\n"} {
+		mine, _ := sharedProject(t)
+		asSchema4(t, mine)
+		if doc != "" {
+			writeFile(t, mine, ".mem/structure.md", doc)
+		}
+		mem(t, mine, "onboard", "--offline")
+		if _, err := os.Stat(filepath.Join(mine, ".mem", "todos", "reshape_structure_doc.md")); err == nil {
+			t.Errorf("%s: a reshape todo was recorded", name)
+		}
+	}
+
+	folder := t.TempDir()
+	mem(t, folder, "init", "--folder", "--name", "work", "--description", "Our documents")
+	writeFile(t, folder, ".mem/structure.md", "# Folder\n\n## Layout\n\nclients/<client>/\n")
+	asSchema4(t, folder)
+	mem(t, folder, "onboard", "--offline")
+	if _, err := os.Stat(filepath.Join(folder, ".mem", "todos", "reshape_structure_doc.md")); err == nil {
+		t.Error("a folder project was asked to reshape its structure doc")
 	}
 }
