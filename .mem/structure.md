@@ -67,6 +67,7 @@ dist/                    gitignored local builds, e.g. dist/mem-dev
 
 ## Data Flow
 
+- **Init** (`cli/init.go`): `ensureBranches` (or `ensureSingleBranch`) → config, `AGENTS.md`, guides, `.gitignore`, agent and Git hooks → `templates.Sync` and `.mem/setup.md` → `commitSetup` ("Set up mem" on development, pushed; files with earlier edits left out).
 - **Onboard** (`cli/onboard.go`): `autoUpdate` → load project → leave a guarded or deleted branch (`onboard_branch.go`) → `converge.Sync` → `applyUpdates` (schema upgrade, managed block, guides, agent hooks, Git hooks; `onboard_updates.go`) → `syncTemplates` → `writeContext` (`onboard_context.go`: structure doc, docs, runnables, specs, todos, 🧹 QUEUE, 🖥️ DEV SERVERS, ⏳ CHECK THESE, recent logs) → `emitContext` (inline, or `.mem/local/onboard.md` past 14,000 bytes) → `renderOnboardInstruction`.
 - **Folder onboard** (`cli/folder.go`): `autoUpdate` → `applyFolderUpdates` → `writeContext` → `renderFolderInstruction`. No folder path reaches `git`, `converge`, `hooks`, `release` or `templates`.
 - **Sync and sharing** (`cli/sync.go`): `catchUp` (`converge.Sync` → templates → 📥 INCOMING) → `converge.Push` → report and instruction lines. `share` does this for `mem sync`, `task complete` and `spec complete`.
