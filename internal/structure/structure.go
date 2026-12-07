@@ -32,13 +32,16 @@ const Template = `# Codebase and Structure
 {Bullet list: languages, frameworks, key libraries, databases, and infrastructure that matter for day-to-day development.}
 
 ## Directory Layout
-{Annotated tree of top-level and important nested directories. Describe what lives in each important directory and which directories are source, tests, generated output, configuration, or durable project state. Do not list every file.}
+{Annotated tree of top-level and important nested directories, one short note each: what lives there, and whether it is source, tests, generated output, configuration, or durable project state. Do not list every file.}
 
 ## Key Modules
-{For each significant module or component, describe what it does, key files, and what it depends on or what depends on it.}
+{For each significant module: what it is for, the files to start from, and what it depends on or what depends on it, in two to four lines. Name the main types or functions only where they are the way in. This is a map, not a manual: leave behaviour, edge cases and history to the code and docs.}
 
 ## Data Flow
-{Describe the primary data paths through the system. Cover the main flows, not every edge case.}
+{The main paths through the system as short arrow chains (a → b → c), one line or a few short bullets each. Not every branch or edge case.}
+
+## Common Changes
+{Typical changes and where they happen: for each, the files to touch and anything that must change with them, such as registration, docs or tests. For example: add a command → its file, where it is registered, the docs that list commands. Only routes confirmed from the code and the project's conventions.}
 
 ## Entry Points
 {Describe how the application, service, package, or tool is started. Include development and production entry points when they differ.}

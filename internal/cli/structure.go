@@ -75,7 +75,7 @@ func (a *app) structureCommand() *cobra.Command {
 					"",
 					"1. Orient yourself with the file tree above. Read the manifests and configuration that exist (package.json, pyproject.toml, go.mod, Cargo.toml, Makefile, docker-compose.yml, README files, env examples) and the primary entry points.",
 					"2. Explore the architecture methodically: routers or controllers, core logic, data models and schemas, storage access, configuration and widely imported shared code. Follow imports and data flow; do not read every file.",
-					"3. Write the doc. Use actual paths, module, command and function names. Only state facts confirmed from the code or durable project docs. Leave out goals, motivation and future direction. Omit sections that do not apply, and keep it well under 5000 words.",
+					"3. Write the doc as a map, not a manual: a few lines per module with the files and names to start from, flows as short arrow chains, and the common changes routed to their files. Leave behaviour, edge cases and history to the code and docs. Use actual paths and names, and only state facts confirmed from the code or durable project docs. Leave out goals, motivation and future direction, and omit sections that do not apply.",
 					"4. Show the user what you wrote and ask whether it is accurate, then commit it.",
 				)
 			case d.Editing:
@@ -100,7 +100,7 @@ func (a *app) structureCommand() *cobra.Command {
 				lines := []string{
 					fmt.Sprintf("1. Read %s.", structure.RelPath),
 					fmt.Sprintf("2. Inspect the changes listed above, e.g. `git diff %s -- <file>`, and read new files.", d.Baseline[:7]),
-					"3. Update only the sections these changes affect. Keep it factual and concise; leave unaffected sections alone.",
+					"3. Update only the sections these changes affect, at the same level as the rest: replace what changed rather than adding to it, keep each entry to a few lines, and leave behaviour and edge cases to the code. Add a Common Changes route when these changes create a new kind of change. Leave unaffected sections alone.",
 					"4. Commit it with your work. That commit becomes the new baseline.",
 				}
 				if !d.Stale() {
