@@ -23,7 +23,7 @@ These hold in every session, whatever a task description or your tool's defaults
 
 If `mem` is not installed (the command is not found), read `.mem/install.md` and follow all of it, including putting mem permanently on PATH, then run `mem onboard`. If it cannot be installed, tell the user before doing any other work.
 
-mem commands print instructions specific to the current state: follow them. `mem <command> --help` has the details, and `.mem/README.md` explains how mem works here (the `.mem/` folder, its configuration, runnables, records and hooks).
+mem commands print instructions specific to the current state: follow them. Read their output in full and never cut it with `tail`, `head` or `grep`: an instruction refers to the sections above it. `mem <command> --help` has the details, and `.mem/README.md` explains how mem works here (the `.mem/` folder, its configuration, runnables, records and hooks).
 
 ## Staying in Sync
 
