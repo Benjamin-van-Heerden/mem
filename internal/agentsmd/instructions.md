@@ -64,7 +64,7 @@ A work log records a stretch of work: what was done, decided and tried, as fact.
 
 ## Codebase Structure
 
-`.mem/structure.md` is a living map of the codebase, and onboard includes it. Keep it current rather than regenerating it: when your changes alter what it describes, such as modules, entry points, data flow or commands, update the affected sections and commit them with the work. `mem structure` creates the doc or lists what changed since it was last updated.
+`.mem/structure.md` is a living map of the codebase, and onboard includes it. Keep it current rather than regenerating it: when your changes alter what it describes, such as modules, entry points, data flow or commands, update the affected sections and commit them with the work. Keep it a map: a few lines per module, replacing rather than appending, with details left to the code. `mem structure` creates the doc or lists what changed since it was last updated.
 
 ## Memories
 
