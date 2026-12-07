@@ -1,8 +1,9 @@
 ---
 title: Keep the structure doc a map
-status: draft
+status: active
+assigned_to: benjamin_van_heerden
 created_at: "2026-12-07T10:10:13+02:00"
-updated_at: "2026-12-07T10:10:13+02:00"
+updated_at: "2026-12-07T10:10:18+02:00"
 ---
 
 ## Overview
