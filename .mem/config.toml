@@ -1,4 +1,4 @@
-schema = 4
+schema = 5
 name = 'mem'
 description = 'Context building and work records for coding agents'
 

@@ -43,7 +43,7 @@ Everything here except `.mem/local/` is committed and shared. Most of these appe
 ## config.toml
 
 ```toml
-schema = 3                  # project format; onboard upgrades older projects
+schema = 5                  # project format; onboard upgrades older projects
 name = "shop"
 description = "One line about the project, shown at the top of onboard"
 
@@ -104,7 +104,9 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 
 ## The structure doc
 
-`.mem/structure.md` is a map of the codebase: overview, layout, key modules, data flow, entry points, commands, conventions. Onboard prints it in full. Agents keep it current as they change what it describes, rather than regenerating it.
+`.mem/structure.md` is a map of the codebase: overview, layout, key modules, data flow, common changes, entry points, commands, conventions. Onboard prints it in full. Agents keep it current as they change what it describes, rather than regenerating it.
+
+It is a map, not a manual. Each module gets a few lines: what it is for, the files to start from and what it depends on. Flows are short arrow chains. Common changes say which files a typical change touches and what must change with them. Behaviour, edge cases and history stay in the code and docs. An update replaces what changed rather than adding to it, so the doc stays at that level as the code grows. A project upgraded to schema 5 whose doc was written to the earlier template, without a Common Changes section, gets a critical todo to reshape it from the code.
 
 - `mem structure` creates it from a template, with a file tree for the first research pass.
 - On an existing doc, `mem structure` lists the code changed since the doc was last committed, so only the affected sections are updated.

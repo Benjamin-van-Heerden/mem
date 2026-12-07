@@ -1,5 +1,5 @@
 <mem>
-<!-- Managed by mem v0.18.1. Edits inside this block are replaced on onboard. -->
+<!-- Managed by mem v0.19.0. Edits inside this block are replaced on onboard. -->
 
 # Working With mem
 
@@ -20,7 +20,7 @@ These hold in every session, whatever a task description or your tool's defaults
 
 If `mem` is not installed (the command is not found), read `.mem/install.md` and follow all of it, including putting mem permanently on PATH, then run `mem onboard`. If it cannot be installed, tell the user before doing any other work.
 
-mem commands print instructions specific to the current state: follow them. `mem <command> --help` has the details, and `.mem/README.md` explains how mem works here (the `.mem/` folder, its configuration, runnables, records and hooks).
+mem commands print instructions specific to the current state: follow them. Read their output in full and never cut it with `tail`, `head` or `grep`: an instruction refers to the sections above it. `mem <command> --help` has the details, and `.mem/README.md` explains how mem works here (the `.mem/` folder, its configuration, runnables, records and hooks).
 
 ## Staying in Sync
 
@@ -61,7 +61,7 @@ A work log records a stretch of work: what was done, decided and tried, as fact.
 
 ## Codebase Structure
 
-`.mem/structure.md` is a living map of the codebase, and onboard includes it. Keep it current rather than regenerating it: when your changes alter what it describes, such as modules, entry points, data flow or commands, update the affected sections and commit them with the work. `mem structure` creates the doc or lists what changed since it was last updated.
+`.mem/structure.md` is a living map of the codebase, and onboard includes it. Keep it current rather than regenerating it: when your changes alter what it describes, such as modules, entry points, data flow or commands, update the affected sections and commit them with the work. Keep it a map: a few lines per module, replacing rather than appending, with details left to the code. `mem structure` creates the doc or lists what changed since it was last updated.
 
 ## Memories
 
