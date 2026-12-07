@@ -38,9 +38,6 @@ func templateProject(t *testing.T, base, name, library string) string {
 	commit(t, root, "README.md")
 	run(t, root, "push", "--quiet", "origin", "HEAD:main")
 	mem(t, root, "init", "--protect=false", "--template", "nextjs-web", "--template-source", library)
-	run(t, root, "add", "--all")
-	run(t, root, "commit", "--quiet", "-m", "mem setup")
-	run(t, root, "push", "--quiet")
 	return root
 }
 

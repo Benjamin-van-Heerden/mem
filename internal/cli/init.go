@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/agenthooks"
@@ -77,6 +78,8 @@ func (a *app) initCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			editedBefore := uncommittedFiles(cmd.Context(), root)
+			claudeTracked := tracked(cmd.Context(), root, "CLAUDE.md")
 			agentsPath := filepath.Join(root, "AGENTS.md")
 			existing, err := os.ReadFile(agentsPath)
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -132,6 +135,14 @@ func (a *app) initCommand() *cobra.Command {
 				}
 				synced.Paths = append(synced.Paths, templates.SetupPath)
 			}
+			written := []string{p.Rel(project.ConfigPath(root)), "AGENTS.md", ".gitignore", agenthooks.ClaudeSettingsPath, agenthooks.CursorHooksPath, agenthooks.CodexHooksPath}
+			for _, g := range agentsmd.Guides {
+				written = append(written, g.Path)
+			}
+			if removed && claudeTracked {
+				written = append(written, "CLAUDE.md")
+			}
+			commitLines, uncommitted := commitSetup(cmd.Context(), p, append(written, synced.Paths...), editedBefore)
 
 			out := cmd.OutOrStdout()
 			output.Heading(out, "📦 MEM INITIALIZED")
@@ -168,19 +179,23 @@ func (a *app) initCommand() *cobra.Command {
 				renderTemplateSync(out, libWarning, synced)
 			}
 			output.Section(out, "🌿 BRANCHES")
-			for _, line := range branchLines {
+			for _, line := range append(branchLines, commitLines...) {
 				fmt.Fprintln(out, line)
 			}
-			dev := config.Git.Development
-			onboard := "3. Run `mem onboard` to build the project context."
-			if setup != "" {
-				onboard = "3. Run `mem onboard`: it builds the project context and presents the template's setup, which comes before any other work."
+			steps := []string{"Read AGENTS.md now: it contains the working instructions for this project."}
+			if len(uncommitted) > 0 {
+				dev := config.Git.Development
+				steps = append(steps, fmt.Sprintf("Tell the user what init left uncommitted (%s). Commit it on %s, together with any edits it already had, and push %s so every clone shares the setup.", strings.Join(describePaths(uncommitted), ", "), dev, dev))
 			}
-			output.Instruction(out,
-				"1. Read AGENTS.md now: it contains the working instructions for this project.",
-				fmt.Sprintf("2. Show the user these files%s. Commit them on %s and push it (`git push -u %s %s`) so every clone shares the setup.", templateNote(synced), dev, config.Git.Remote, dev),
-				onboard,
-			)
+			if setup != "" {
+				steps = append(steps, "Run `mem onboard`: it builds the project context and presents the template's setup, which comes before any other work.")
+			} else {
+				steps = append(steps, "Run `mem onboard` to build the project context.")
+			}
+			for i := range steps {
+				steps[i] = fmt.Sprintf("%d. %s", i+1, steps[i])
+			}
+			output.Instruction(out, steps...)
 			return nil
 		},
 	}
@@ -370,11 +385,64 @@ func refExists(ctx context.Context, root, ref string) bool {
 	return err == nil
 }
 
-func templateNote(res templates.Result) string {
-	if len(res.Paths) == 0 {
-		return ""
+// setupCommit is the subject of the commit in which init publishes the files it wrote.
+const setupCommit = "Set up mem"
+
+// commitSetup commits the files init wrote on the development branch and pushes it, so every clone has the setup
+// from the start. Files the user already had uncommitted edits in, and files Git ignores, stay out of the commit;
+// uncommitted lists what the user still has to commit.
+func commitSetup(ctx context.Context, p project.Project, paths, editedBefore []string) (lines, uncommitted []string) {
+	dev := p.Config.Git.Development
+	var commit, edited []string
+	for _, path := range paths {
+		switch {
+		case slices.Contains(commit, path) || slices.Contains(edited, path) || settingsIgnored(ctx, p.Root, path):
+		case slices.ContainsFunc(editedBefore, func(file string) bool { return file == path || strings.HasPrefix(file, path+"/") }):
+			edited = append(edited, path)
+		default:
+			commit = append(commit, path)
+		}
 	}
-	return ", including the template items (" + strings.Join(describePaths(res.Paths), ", ") + ")"
+	if len(edited) > 0 {
+		lines = append(lines, fmt.Sprintf("%s already had uncommitted edits, so init left %s out of its commit.", strings.Join(edited, ", "), pronoun(len(edited))))
+	}
+	if branch := git.CurrentBranch(ctx, p.Root); branch != dev {
+		return append(lines, fmt.Sprintf("⚠️ Nothing was committed, because this checkout is on %s, not %s.", branchName(branch), dev)), append(commit, edited...)
+	}
+	if len(commit) == 0 {
+		return lines, edited
+	}
+	pushed, err := git.CommitPaths(ctx, p.Root, setupCommit, commit...)
+	switch {
+	case errors.Is(err, git.ErrPush):
+		lines = append(lines, fmt.Sprintf("⚠️ Committed %q on %s, but the push failed (%v). Run `mem sync` to push it; tell the user if it still fails.", setupCommit, dev, err))
+	case err != nil:
+		return append(lines, fmt.Sprintf("⚠️ Could not commit the setup (%v).", err)), append(commit, edited...)
+	case pushed:
+		lines = append(lines, fmt.Sprintf("Committed %q on %s and pushed it", setupCommit, dev))
+	default:
+		lines = append(lines, fmt.Sprintf("Committed %q on %s (it has no upstream, so nothing was pushed)", setupCommit, dev))
+	}
+	return lines, edited
+}
+
+func pronoun(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+func branchName(branch string) string {
+	if branch == "" {
+		return "a detached HEAD"
+	}
+	return branch
+}
+
+func tracked(ctx context.Context, root, path string) bool {
+	out, err := git.Run(ctx, root, "ls-files", "--", path)
+	return err == nil && out != ""
 }
 
 // ensureIgnored adds entry to .gitignore unless a line already matches it, and reports whether it did.

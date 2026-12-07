@@ -21,9 +21,6 @@ func singleBranchProject(t *testing.T) (root, initOut string) {
 	run(t, root, "push", "--quiet", "origin", "HEAD:main")
 	run(t, root, "switch", "--quiet", "-c", "dev")
 	initOut = mem(t, root, "init", "--single-branch", "--protect=false", "--no-template")
-	run(t, root, "add", "--all")
-	run(t, root, "commit", "--quiet", "-m", "mem setup")
-	run(t, root, "push", "--quiet")
 	return root, initOut
 }
 

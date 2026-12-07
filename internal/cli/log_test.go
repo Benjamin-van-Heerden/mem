@@ -24,9 +24,6 @@ func sharedProject(t *testing.T) (mine, teammate string) {
 	commit(t, mine, "README.md")
 	run(t, mine, "push", "--quiet", "origin", "HEAD:main")
 	mem(t, mine, "init", "--protect=false", "--no-template")
-	run(t, mine, "add", "--all")
-	run(t, mine, "commit", "--quiet", "-m", "mem setup")
-	run(t, mine, "push", "--quiet")
 	teammate = filepath.Join(base, "teammate")
 	run(t, base, "clone", "--quiet", "-b", "dev", remote, teammate)
 	return mine, teammate

@@ -194,7 +194,7 @@ func renderReport(out io.Writer, r converge.Report, offline bool) {
 		fmt.Fprintf(out, " (tracking %s: %d ahead, %d behind)", r.Upstream, r.Ahead, r.Behind)
 	}
 	fmt.Fprintln(out)
-	if r.Dirty {
+	if r.Dirty || r.Untracked {
 		fmt.Fprintln(out, "Uncommitted changes: yes")
 	} else {
 		fmt.Fprintln(out, "Uncommitted changes: no")

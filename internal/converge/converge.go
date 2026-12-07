@@ -40,7 +40,9 @@ type Report struct {
 	Development string
 	Fetched     bool
 	FetchError  string
+	// Dirty reports changes to tracked files, which keep a rebase from running; Untracked reports new files.
 	Dirty       bool
+	Untracked   bool
 	Uncommitted structure.Drift
 	Ahead       int
 	Behind      int
@@ -250,8 +252,15 @@ func inspect(ctx context.Context, p project.Project) Report {
 	r := Report{Remote: remote, Dev: dev, SingleBranch: g.SingleBranch, Branch: git.CurrentBranch(ctx, p.Root), Development: remote + "/" + dev}
 	r.Guarded = g.Guarded(r.Branch)
 	r.Base = r.Branch != "" && r.Branch == g.Base
-	status, _ := git.Run(ctx, p.Root, "status", "--porcelain", "--untracked-files=no")
-	r.Dirty = status != ""
+	status, _ := git.Run(ctx, p.Root, "status", "--porcelain")
+	for _, line := range strings.Split(status, "\n") {
+		switch {
+		case strings.HasPrefix(line, "?? "):
+			r.Untracked = true
+		case line != "":
+			r.Dirty = true
+		}
+	}
 	r.Uncommitted, _ = structure.ChangesSince(ctx, p, "HEAD")
 	_, err := git.Run(ctx, p.Root, "remote", "get-url", remote)
 	r.HasRemote = err == nil

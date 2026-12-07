@@ -114,3 +114,52 @@ func TestEnsureBranchesStartsAnEmptyCloneWithAnEmptyCommit(t *testing.T) {
 		t.Fatalf("staged files = %q, want staged.txt still staged", got)
 	}
 }
+
+func TestInitCommitsAndPushesItsSetupExceptFilesWithEdits(t *testing.T) {
+	t.Parallel()
+	for _, edited := range []bool{false, true} {
+		base := t.TempDir()
+		remote := filepath.Join(base, "remote.git")
+		run(t, base, "init", "--quiet", "--bare", "-b", "main", remote)
+		mine := filepath.Join(base, "mine")
+		run(t, base, "clone", "--quiet", remote, mine)
+		run(t, mine, "config", "user.name", "Test User")
+		run(t, mine, "config", "user.email", "test@example.com")
+		writeFile(t, mine, "AGENTS.md", "# Notes\n")
+		run(t, mine, "add", "AGENTS.md")
+		run(t, mine, "commit", "--quiet", "-m", "Notes")
+		run(t, mine, "push", "--quiet", "origin", "HEAD:main")
+		if edited {
+			writeFile(t, mine, "AGENTS.md", "# Notes\n\nStill writing.\n")
+		}
+
+		out := mem(t, mine, "init", "--protect=false", "--no-template")
+
+		if got, want := run(t, remote, "rev-parse", "dev"), run(t, mine, "rev-parse", "dev"); got != want {
+			t.Fatalf("edited=%v: remote dev = %s, want the local setup commit %s", edited, got, want)
+		}
+		if got := run(t, mine, "log", "-1", "--format=%s"); got != "Set up mem" {
+			t.Fatalf("edited=%v: last commit = %q", edited, got)
+		}
+		if committed := run(t, mine, "ls-files", ".mem/config.toml", ".mem/README.md", ".gitignore", ".claude/settings.json"); strings.Count(committed, "\n") != 3 {
+			t.Fatalf("edited=%v: committed setup files:\n%s", edited, committed)
+		}
+		status := run(t, mine, "status", "--porcelain")
+		if !edited {
+			if status != "" || strings.Contains(out, "uncommitted") || !strings.Contains(out, `Committed "Set up mem" on dev and pushed it`) {
+				t.Fatalf("status %q, init output:\n%s", status, out)
+			}
+			writeFile(t, mine, "notes.txt", "new\n")
+			if onboard := mem(t, mine, "onboard", "--offline"); !strings.Contains(onboard, "Uncommitted changes: yes") {
+				t.Fatalf("onboard does not count an untracked file:\n%s", onboard)
+			}
+			continue
+		}
+		if status != "M AGENTS.md" || !strings.Contains(out, "AGENTS.md already had uncommitted edits, so init left it out of its commit.") || !strings.Contains(out, "Tell the user what init left uncommitted (AGENTS.md)") {
+			t.Fatalf("status %q, init output:\n%s", status, out)
+		}
+		if agents, _ := os.ReadFile(filepath.Join(mine, "AGENTS.md")); !strings.Contains(string(agents), "Still writing.") || !strings.Contains(string(agents), "<mem>") {
+			t.Fatalf("AGENTS.md lost the user's edit or the mem block:\n%s", agents)
+		}
+	}
+}
