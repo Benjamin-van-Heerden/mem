@@ -76,7 +76,7 @@ func TestSyncLeavesAFeatureBranchUnchangedWhenTheRebaseWouldConflict(t *testing.
 	pushChange(t, other, "shared.txt", "theirs\n")
 
 	r := Sync(context.Background(), p)
-	if !nudged(r, "would conflict in shared.txt, so mem left it unchanged") || len(r.Done) != 0 {
+	if !nudged(r, "would conflict in shared.txt, so mem left it unchanged") || nudged(r, "--ff-only") || len(r.Done) != 0 {
 		t.Fatalf("report = %+v", r)
 	}
 	if after := run(t, p.Root, "rev-parse", "HEAD"); after != before {
@@ -268,5 +268,18 @@ func TestSyncRecognisesASquashMergedFeatureBranchInsteadOfRebasingIt(t *testing.
 	r = Sync(ctx, p)
 	if !nudged(r, "`git branch -D feature`") || nudged(r, "`git branch -d feature`") || nudged(r, "push origin --delete") || nudged(r, "no remote counterpart") {
 		t.Fatalf("report after the remote branch was deleted = %+v", r)
+	}
+}
+
+func TestSyncGivesTheFastForwardMergeForAFeatureBranchContainingDevelopment(t *testing.T) {
+	t.Parallel()
+	_, p := clones(t)
+	featureBranch(t, p.Root)
+	run(t, p.Root, "push", "--quiet", "-u", "origin", "feature")
+
+	r := Sync(context.Background(), p)
+	want := "You are on feature, which has 1 commit(s) not yet in dev. Tell the user; merge it into dev soon so everyone works on the same code. It contains all of origin/dev, so with their agreement merge it as a fast-forward: `git switch dev`, `mem sync`, `git merge --ff-only feature`, `mem sync` (which pushes dev), then delete the branch (`git branch -d feature`) and its copy on origin (`git push origin --delete feature`). If the branch has a pull request, merge that instead."
+	if !nudged(r, want) {
+		t.Fatalf("report = %+v", r)
 	}
 }

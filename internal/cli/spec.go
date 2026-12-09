@@ -240,7 +240,9 @@ func (a *app) specComplete() *cobra.Command {
 			)
 			if branch, dev := git.CurrentBranch(cmd.Context(), p.Root), p.Config.Git.Development; branch != "" && branch != dev {
 				// mem keeps the branch rebased onto development, so merging it back is a fast-forward.
-				steps = append(steps, fmt.Sprintf("3. The spec was built on %s. Merge it into %s now, with the user's agreement: `git switch %s`, `mem sync`, `git merge --ff-only %s`, `git push`. If the fast-forward is refused, switch back to %s, run `mem sync` to rebase it onto %s, and merge again.", branch, dev, dev, branch, branch, dev))
+				remote := p.Config.Git.Remote
+				published := refExists(cmd.Context(), p.Root, "refs/remotes/"+remote+"/"+branch)
+				steps = append(steps, fmt.Sprintf("3. The spec was built on %s. Merge it into %s now, with the user's agreement: %s. If the fast-forward is refused, switch back to %s, run `mem sync` to rebase it onto %s, and merge again.", branch, dev, converge.MergeBack(remote, dev, branch, published), branch, dev))
 			}
 			output.Instruction(out, steps...)
 			return nil

@@ -153,3 +153,13 @@ func landedNudge(r Report) string {
 	}
 	return line
 }
+
+// MergeBack lists the commands that merge a branch containing all of development back into it as a fast-forward,
+// push development through mem and delete the branch. published says whether the branch has a copy on the remote.
+func MergeBack(remote, dev, branch string, published bool) string {
+	steps := fmt.Sprintf("`git switch %s`, `mem sync`, `git merge --ff-only %s`, `mem sync` (which pushes %s), then delete the branch (`git branch -d %s`)", dev, branch, dev, branch)
+	if !published {
+		return steps
+	}
+	return steps + fmt.Sprintf(" and its copy on %s (`git push %s --delete %s`). If the branch has a pull request, merge that instead", remote, remote, branch)
+}

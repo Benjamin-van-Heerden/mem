@@ -170,7 +170,11 @@ func standingNudges(r Report, behindAction string) []string {
 	} else if r.Branch != dev && r.DevBehind > 0 && !r.devHandled {
 		nudges = append(nudges, fmt.Sprintf("You are on %s, not the development branch %s, and it is %d commit(s) behind %s. Tell the user this branch is drifting from the shared codebase; bring %s into it soon and merge it back into %s as early as possible.", r.Branch, dev, r.DevBehind, r.Development, r.Development, dev))
 	} else if r.Branch != dev && r.DevAhead > 0 {
-		nudges = append(nudges, fmt.Sprintf("You are on %s, which has %d commit(s) not yet in %s. Tell the user; merge it into %s soon so everyone works on the same code.", r.Branch, r.DevAhead, dev, dev))
+		line := fmt.Sprintf("You are on %s, which has %d commit(s) not yet in %s. Tell the user; merge it into %s soon so everyone works on the same code.", r.Branch, r.DevAhead, dev, dev)
+		if r.DevBehind == 0 {
+			line += fmt.Sprintf(" It contains all of %s, so with their agreement merge it as a fast-forward: %s.", r.Development, MergeBack(r.Remote, dev, r.Branch, r.Upstream != ""))
+		}
+		nudges = append(nudges, line)
 	}
 	return nudges
 }

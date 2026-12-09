@@ -44,7 +44,7 @@ func TestSpecCompletedOnAFeatureBranchAsksToMergeItBack(t *testing.T) {
 	mem(t, mine, "spec", "start", "refunds")
 	mem(t, mine, "task", "complete", "refund_flow", "Built and tested.")
 	out := mem(t, mine, "spec", "complete", "refunds")
-	if !strings.Contains(out, "The spec was built on refunds. Merge it into dev now") {
+	if !strings.Contains(out, "The spec was built on refunds. Merge it into dev now, with the user's agreement: `git switch dev`, `mem sync`, `git merge --ff-only refunds`, `mem sync` (which pushes dev), then delete the branch (`git branch -d refunds`).") {
 		t.Fatalf("spec completion on a feature branch:\n%s", out)
 	}
 }
