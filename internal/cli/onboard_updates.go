@@ -82,6 +82,7 @@ func applyUpdates(ctx context.Context, upgrading *project.Project) ([]string, er
 	if tracked, _ := git.Run(ctx, p.Root, "ls-files", "--", ".mem/local"); tracked != "" {
 		lines = append(lines, "⚠️ Files under .mem/local/ are committed, but they are local to each checkout. Stop tracking them with `git rm -r --cached .mem/local` and commit that.")
 	}
+	lines = append(lines, ignoredRecords(ctx, p.Root)...)
 	claudeLine, claudeTracked, err := settleClaudeFile(ctx, p.Root)
 	if err != nil {
 		return nil, err

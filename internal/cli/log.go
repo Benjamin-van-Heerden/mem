@@ -220,7 +220,7 @@ func (a *app) logCommit() *cobra.Command {
 			}
 			// An ignored log never shows in git status, which would read as "already committed".
 			if rule := ignoreRule(ctx, p.Root, p.Rel(l.Path)); rule != "" {
-				return fmt.Errorf("%s is ignored by Git (%s), so it cannot be committed. Change that rule so it no longer matches .mem/ (a bare `logs/`, for example, also matches .mem/logs/; `/logs/` matches only the top-level folder), then run `mem log commit` again", p.Rel(l.Path), rule)
+				return fmt.Errorf("%s is ignored by Git (%s), so it cannot be committed. %s, then run `mem log commit` again", p.Rel(l.Path), rule, ignoreRuleFix)
 			}
 			if err := l.Finish(); err != nil {
 				return err

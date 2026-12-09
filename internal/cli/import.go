@@ -76,6 +76,7 @@ func (a *app) importCommand() *cobra.Command {
 			if settingsIgnored(cmd.Context(), root, agenthooks.ClaudeSettingsPath) {
 				sum.Notes = append(sum.Notes, sharedSettingsWarning)
 			}
+			sum.Notes = append(sum.Notes, ignoredRecords(cmd.Context(), root)...)
 			for _, line := range append(hookLines, sum.Notes...) {
 				fmt.Fprintln(out, line)
 			}

@@ -170,6 +170,9 @@ func (a *app) initCommand() *cobra.Command {
 			if settingsIgnored(cmd.Context(), root, agenthooks.ClaudeSettingsPath) {
 				fmt.Fprintln(out, sharedSettingsWarning)
 			}
+			for _, line := range ignoredRecords(cmd.Context(), root) {
+				fmt.Fprintln(out, line)
+			}
 			if setup != "" {
 				fmt.Fprintln(out, templates.SetupPath+"      one-time setup from the template; onboard walks through it until the file is deleted")
 			}
