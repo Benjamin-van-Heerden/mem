@@ -130,3 +130,26 @@ func (r Report) Unsettled() []string {
 	}
 	return reasons
 }
+
+// landed reports whether merging HEAD into development would change nothing: the branch's changes are already
+// there, as after a squash merge, which Git does not count as merging the branch's commits. It reports false when
+// the merge would conflict, such as when development changed the same lines again since, and on a Git older than
+// 2.38, which lacks `merge-tree --write-tree`.
+func landed(ctx context.Context, root, development string) bool {
+	merged, err := git.Run(ctx, root, "merge-tree", "--write-tree", development, "HEAD")
+	if err != nil {
+		return false
+	}
+	tree, err := git.Run(ctx, root, "rev-parse", development+"^{tree}")
+	return err == nil && firstLine(merged) == tree
+}
+
+// landedNudge tells the user that the branch's work is already in development, so it can be deleted rather than
+// rebased or merged.
+func landedNudge(r Report) string {
+	line := fmt.Sprintf("You are on %s, whose changes are already in %s although its %d commit(s) are not, as after a squash merge. Tell the user; unless they still want it, switch to %s (`git switch %s`) and delete it (`git branch -D %s`: Git does not count a squash merge as merged, so `-d` refuses).", r.Branch, r.Development, r.DevAhead, r.Dev, r.Dev, r.Branch)
+	if r.Upstream != "" {
+		line += fmt.Sprintf(" Its copy on %s remains; ask them before deleting it (`git push %s --delete %s`).", r.Remote, r.Remote, r.Branch)
+	}
+	return line
+}

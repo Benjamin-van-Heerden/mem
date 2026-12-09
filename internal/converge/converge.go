@@ -48,8 +48,11 @@ type Report struct {
 	Behind      int
 	DevAhead    int
 	DevBehind   int
-	Done        []string
-	Nudges      []string
+	// Landed reports a branch whose changes are already in development although its commits are not, as after a
+	// squash merge.
+	Landed bool
+	Done   []string
+	Nudges []string
 	// Before and After are the upstream's revisions before and after the fetch;
 	// they differ when others pushed since this checkout last fetched.
 	Before, After string
@@ -83,7 +86,7 @@ func Sync(ctx context.Context, p project.Project) Report {
 	if r.Branch != "" && r.Upstream != "" && (r.Behind > 0 || rewritten(ctx, p.Root, r)) {
 		r = update(ctx, p, r)
 	}
-	if feature(r) && r.DevBehind > 0 {
+	if feature(r) && r.DevBehind > 0 && !r.Landed {
 		r = followDevelopment(ctx, p, r)
 	}
 	r.Nudges = append(r.Nudges, standingNudges(r, "")...)
@@ -141,6 +144,8 @@ func standingNudges(r Report, behindAction string) []string {
 		return append(nudges, "HEAD is detached. Tell the user, and switch to a branch before making changes.")
 	case !r.HasRemote:
 		return append(nudges, fmt.Sprintf("This repository has no remote named %s, so nobody else can see its work. Tell the user; add the shared remote (`git remote add %s <url>`) or set the remote in .mem/config.toml.", r.Remote, r.Remote))
+	case r.Gone != "" && r.Landed:
+		// The landed nudge below says what to do with the branch; `git branch -d` would refuse it.
 	case r.Gone != "" && r.Branch == dev:
 		nudges = append(nudges, fmt.Sprintf("%s tracked %s, which has been deleted from %s. Tell the user, and do not publish %s again unless they ask: the shared codebase may have moved to another branch.", dev, r.Gone, r.Remote, dev))
 	case r.Gone != "":
@@ -160,7 +165,9 @@ func standingNudges(r Report, behindAction string) []string {
 	if r.Base {
 		return append(nudges, fmt.Sprintf("You are on %s, the base branch, which only takes in released code and is never committed to. Tell the user, and switch to %s (`git switch %s`) before making changes.", r.Branch, dev, dev))
 	}
-	if r.Branch != dev && r.DevBehind > 0 && !r.devHandled {
+	if r.Branch != dev && r.Landed {
+		nudges = append(nudges, landedNudge(r))
+	} else if r.Branch != dev && r.DevBehind > 0 && !r.devHandled {
 		nudges = append(nudges, fmt.Sprintf("You are on %s, not the development branch %s, and it is %d commit(s) behind %s. Tell the user this branch is drifting from the shared codebase; bring %s into it soon and merge it back into %s as early as possible.", r.Branch, dev, r.DevBehind, r.Development, r.Development, dev))
 	} else if r.Branch != dev && r.DevAhead > 0 {
 		nudges = append(nudges, fmt.Sprintf("You are on %s, which has %d commit(s) not yet in %s. Tell the user; merge it into %s soon so everyone works on the same code.", r.Branch, r.DevAhead, dev, dev))
@@ -276,6 +283,7 @@ func inspect(ctx context.Context, p project.Project) Report {
 	}
 	if r.Branch != dev && refExists(ctx, p.Root, "refs/remotes/"+r.Development) {
 		r.DevAhead, r.DevBehind = counts(ctx, p.Root, r.Development)
+		r.Landed = r.DevAhead > 0 && !r.Guarded && !r.Base && landed(ctx, p.Root, r.Development)
 	}
 	return r
 }

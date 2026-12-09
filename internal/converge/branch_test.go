@@ -237,3 +237,36 @@ func TestSyncKeepsThePromotionNudgeWhenTheBaseIsAStage(t *testing.T) {
 		t.Fatalf("report = %+v", r)
 	}
 }
+
+func TestSyncRecognisesASquashMergedFeatureBranchInsteadOfRebasingIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other, p := clones(t)
+	// Two commits on the same line, so replaying them onto the squash commit would conflict.
+	run(t, p.Root, "switch", "--quiet", "-c", "feature")
+	for _, content := range []string{"two\n", "three\n"} {
+		write(t, p.Root, "shared.txt", content)
+		run(t, p.Root, "commit", "--quiet", "-am", "shared: "+content)
+	}
+	run(t, p.Root, "push", "--quiet", "-u", "origin", "feature")
+	head := run(t, p.Root, "rev-parse", "HEAD")
+
+	run(t, other, "fetch", "--quiet", "origin")
+	run(t, other, "merge", "--quiet", "--squash", "origin/feature")
+	run(t, other, "commit", "--quiet", "-m", "Feature (squashed)")
+	run(t, other, "push", "--quiet")
+
+	r := Sync(ctx, p)
+	if run(t, p.Root, "rev-parse", "HEAD") != head {
+		t.Fatal("sync rewrote a branch whose changes are already in development")
+	}
+	if !r.Landed || !nudged(r, "already in origin/dev") || !nudged(r, "`git branch -D feature`") || !nudged(r, "`git push origin --delete feature`") || nudged(r, "conflict") || nudged(r, "not yet in dev") {
+		t.Fatalf("report = %+v", r)
+	}
+
+	run(t, other, "push", "--quiet", "origin", "--delete", "feature")
+	r = Sync(ctx, p)
+	if !nudged(r, "`git branch -D feature`") || nudged(r, "`git branch -d feature`") || nudged(r, "push origin --delete") || nudged(r, "no remote counterpart") {
+		t.Fatalf("report after the remote branch was deleted = %+v", r)
+	}
+}

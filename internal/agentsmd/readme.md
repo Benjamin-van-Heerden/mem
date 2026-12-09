@@ -236,7 +236,7 @@ Work lands on the development branch. Releases only fast-forward the staging and
 - Onboard reports the latest release, how far staging and development are ahead, and any commits on staging or production that development lacks.
 - After a release, `mem promote` and `mem deploy` list the project's dev servers (see Dev servers). A release needs none, so the agent stops the ones that are clearly safe to stop without asking: those its own session started, and detached ones nothing is connected to. The rest may be in use elsewhere and go to you.
 
-Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
+Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A branch whose changes are already in the development branch, as after a squash merge, is left as it is: mem says so and suggests deleting it. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
 A single-branch project (`[git] single_branch = true`) has only its development branch and makes no releases: `mem promote` and `mem deploy` refuse.
 

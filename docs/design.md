@@ -92,6 +92,7 @@ Identity is `git config user.name`, slugified.
    | Push rejected because others pushed first | Fetch, catch up as above and push again, up to three attempts; a conflict ends with the conflict nudge. |
    | Uncommitted changes block convergence | Nudge: commit, then `mem sync` |
    | Feature branch, development moved on | Clean tree: rebase onto `origin/<development>` and say to run the tests. Already pushed with only the user's commits on its remote copy: force-push with a lease pinned to the fetched commit. Commits by others: nudge, never rewrite. Conflict: abort and name the files. Development, staging, production and the `[git] base` branch are never rebased onto development or force-pushed. |
+   | Feature branch whose changes are already in development (squash-merged) | Detected with `git merge-tree --write-tree`: merging it would leave development's tree unchanged. Never rebase it, since its commits would conflict with their own squashed copy; nudge to switch to development and delete it with `git branch -D`, asking before deleting its remote copy. A merge that would conflict, as when development changed the same lines since, falls back to the rows above. |
    | Feature branch ahead of development | Nudge to merge it back soon; completing a spec on it instructs merging now (a fast-forward, since it follows development) |
 
 2. **Update.** Refresh the managed `AGENTS.md` block, apply pending project patches, and commit and push these mem-owned paths.
