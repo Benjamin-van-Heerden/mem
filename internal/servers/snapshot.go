@@ -30,7 +30,9 @@ type snapshot struct {
 
 var (
 	agents = map[string]bool{"claude": true, "Claude": true, "codex": true, "cursor": true, "Cursor": true, "cursor-agent": true}
-	shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true}
+	// shells are where a person or an agent types commands, terminal multiplexers included: a server's tree never
+	// reaches up into one, since it holds their other work.
+	shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true, "csh": true, "tcsh": true, "nu": true, "pwsh": true, "xonsh": true, "elvish": true, "tmux": true, "screen": true, "zellij": true}
 )
 
 func name(comm string) string {
@@ -109,15 +111,31 @@ func (s snapshot) servers() []Server {
 }
 
 // stopTarget walks up from a listener while the parent works inside the roots and is neither a shell, an agent nor
-// pid 1: stopping the topmost such process stops the wrapper that started the server, and the server with it.
+// pid 1: stopping the topmost such process stops the wrapper that started the server, and the server with it. The
+// name lists cannot know every shell, multiplexer and agent, so a parent is also left alone when mem itself runs
+// under it, or when it has a shell or an agent among its other children: that is somebody's workspace, not a wrapper.
 func (s snapshot) stopTarget(pid int) int {
+	mine := map[int]bool{}
+	for _, p := range ancestry(s.procs, s.self) {
+		mine[p] = true
+	}
 	for {
 		parent := s.procs[pid].ppid
-		if parent <= 1 || s.isShell(parent) || s.isAgent(parent) || !s.inRoots(parent) {
+		if parent <= 1 || mine[parent] || s.isShell(parent) || s.isAgent(parent) || !s.inRoots(parent) || s.hostsOthers(parent, pid) {
 			return pid
 		}
 		pid = parent
 	}
+}
+
+// hostsOthers reports whether parent has a shell or an agent among its children other than child.
+func (s snapshot) hostsOthers(parent, child int) bool {
+	for pid, p := range s.procs {
+		if p.ppid == parent && pid != child && (s.isShell(pid) || s.isAgent(pid)) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseListening reads `lsof -F pn` output for listening sockets: pid to ports.

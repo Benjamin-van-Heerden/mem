@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/agentsmd"
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
@@ -48,7 +49,9 @@ func settleClaudeFile(ctx context.Context, root string) (line string, tracked bo
 			return "", false, nil
 		case err != nil:
 			return "", false, err
-		case !agentsmd.HasLegacy(string(data)):
+		case !agentsmd.HasLegacy(string(data)) || !copyOfAgents(root, string(data)):
+			// A file that only mentions the old harness's tags, or holds instructions of its own around its block,
+			// is the user's and is never deleted.
 			return "⚠️ CLAUDE.md has its own instructions, and Claude Code loads them alongside AGENTS.md. Tell the user; move what is still needed into AGENTS.md and delete CLAUDE.md.", false, nil
 		}
 		if err := os.Remove(path); err != nil {
@@ -58,4 +61,20 @@ func settleClaudeFile(ctx context.Context, root string) (line string, tracked bo
 	}
 	inIndex, _ := git.Run(ctx, root, "ls-files", "--", "CLAUDE.md")
 	return line, inIndex != "", nil
+}
+
+// copyOfAgents reports whether a CLAUDE.md with the old harness's block holds nothing else that AGENTS.md lacks: the
+// harness wrote CLAUDE.md as a copy of AGENTS.md, so any other line was written by the user.
+func copyOfAgents(root, claude string) bool {
+	agents, _ := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	known := map[string]bool{}
+	for _, line := range strings.Split(string(agents), "\n") {
+		known[strings.TrimSpace(line)] = true
+	}
+	for _, line := range strings.Split(agentsmd.OutsideLegacy(claude), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !known[line] {
+			return false
+		}
+	}
+	return true
 }

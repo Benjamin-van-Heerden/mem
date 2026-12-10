@@ -59,6 +59,9 @@ func Stop(ctx context.Context, roots []string, pids []int) ([]Result, error) {
 	results := make([]Result, len(targets))
 	for i, srv := range targets {
 		results[i] = Result{Server: srv, Tree: s.tree(srv.Stop)}
+		if len(results[i].Tree) == 0 {
+			return nil, fmt.Errorf("pid %d cannot be stopped from here: this session runs under it; nothing was stopped", srv.Stop)
+		}
 	}
 	for i := range results {
 		results[i].Outcome, results[i].Alive = terminate(ctx, results[i].Tree)

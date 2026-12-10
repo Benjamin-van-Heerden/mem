@@ -19,7 +19,7 @@ import (
 
 // applyUpdates brings the project and its managed instructions up to date with this executable.
 // The schema upgrade can change the config, so it updates the caller's project.
-func applyUpdates(ctx context.Context, upgrading *project.Project) ([]string, error) {
+func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) ([]string, error) {
 	var lines, publishPaths []string
 	applied, changed, err := project.Upgrade(upgrading)
 	if err != nil {
@@ -142,7 +142,7 @@ func applyUpdates(ctx context.Context, upgrading *project.Project) ([]string, er
 	}
 	lines = append(lines, hookLines...)
 	if len(publishPaths) > 0 {
-		lines = append(lines, publish(ctx, p, checkpoint.ProjectFilesCommit, publishPaths...))
+		lines = append(lines, publish(ctx, p, online, checkpoint.ProjectFilesCommit, publishPaths...))
 	}
 	return lines, nil
 }
@@ -185,7 +185,7 @@ func syncTemplates(ctx context.Context, p *project.Project, pull bool) ([]string
 	case dirty != "":
 		lines = append(lines, fmt.Sprintf("These paths already had uncommitted edits, so nothing was committed: commit the template changes (%s) together with them.", strings.Join(res.Paths, ", ")))
 	default:
-		lines = append(lines, publish(ctx, *p, "Sync template items", res.Paths...))
+		lines = append(lines, publish(ctx, *p, pull, "Sync template items", res.Paths...))
 	}
 	return lines, nil
 }

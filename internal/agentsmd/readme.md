@@ -96,7 +96,7 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 
 `mem onboard` starts every session. In order, it:
 
-1. Updates mem itself when a newer release exists (not with `--offline`), then runs the new version.
+1. Updates mem itself when a newer release exists (not with `--offline`), then runs the new version. With `--offline` nothing is pushed either: what onboard commits waits for the next `mem sync`.
 2. Leaves staging or production for the development branch, if the checkout is on one.
 3. Fetches and brings the branch up to date: fast-forward, or a rebase of commits that were never pushed. When that is not safe, as with a conflict, it changes nothing and explains the problem.
 4. Applies mem's updates: upgrades the project format, rewrites the managed block of `AGENTS.md`, this guide and `install.md`, keeps the hook entries and Git hooks in place, and syncs template items. It commits and pushes what it changed.
@@ -246,7 +246,7 @@ A single-branch project (`[git] single_branch = true`) has only its development 
 
 Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session).
 
-The agent stops a server with `mem servers stop <pid>`, never any other way. It stops the process that started the server, such as `bun run dev`, and everything under it, so no child is left running on its own: SIGTERM first, then SIGKILL for whatever still runs 5 seconds later. It reports what stopped. It looks the servers up again first and refuses, stopping nothing, when a pid is not one of the project's dev servers at that moment, so a reused pid, a shell, an agent or anything else on the machine is never signalled.
+The agent stops a server with `mem servers stop <pid>`, never any other way. It stops the process that started the server, such as `bun run dev`, and everything under it, so no child is left running on its own, but never a shell, a terminal multiplexer, an agent or anything the session itself runs under: SIGTERM first, then SIGKILL for whatever still runs 5 seconds later. It reports what stopped. It looks the servers up again first and refuses, stopping nothing, when a pid is not one of the project's dev servers at that moment, so a reused pid, a shell, an agent or anything else on the machine is never signalled.
 
 The agent keeps the servers its current work still needs without mentioning them, and asks you before stopping any other. A detached server is not necessarily abandoned: a local proxy runs that way on purpose, and its connections show that it is in use. Servers of other agent sessions that are still running are left to those sessions, and named only once they have run for a day or use over 25% CPU. Shells and agents are never stopped. After a release the rule is looser (see Branches and releases). Folder projects have no dev servers.
 

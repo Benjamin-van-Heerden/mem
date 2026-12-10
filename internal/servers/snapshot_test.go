@@ -113,3 +113,32 @@ func TestStoppingRefusesPidsThatAreNotListedAndStopsNothing(t *testing.T) {
 		t.Errorf("pick = %v, %v; want one target per tree, accepting the stop pid", got, err)
 	}
 }
+
+func TestAServerIsNeverStoppedAtAShellAMultiplexerOrWhatMemRunsUnder(t *testing.T) {
+	// A tmux server started in the project holds a pane shell with an editor and a window running bun; a shell mem
+	// has no name for runs a server next to another job; an agent mem has no name for runs mem and a server.
+	procs := parseProcs(`    1     0 10:00   0.0 /sbin/launchd
+  100     1 10:00   0.0 tmux
+  200   100 10:00   0.0 -zsh
+  210   200 10:00   0.0 nvim
+  300   100 10:00   0.0 bun
+  400     1 10:00   0.0 newshell
+  410   400 10:00   0.0 bash
+  420   400 10:00   0.0 python3
+  500     1 10:00   0.0 newagent
+  510   500 10:00   0.0 mem
+  520   500 10:00   0.0 node`)
+	dirs := map[int]string{}
+	for pid := range procs {
+		dirs[pid] = "/p"
+	}
+	s := snapshot{listening: map[int][]int{300: {3000}, 420: {8000}, 520: {5173}}, procs: procs, dirs: dirs, roots: []string{"/p"}, self: 510}
+	for _, srv := range s.servers() {
+		if srv.Stop != srv.PID {
+			t.Errorf("server %d would be stopped at %d, with %v", srv.PID, srv.Stop, s.tree(srv.Stop))
+		}
+	}
+	if len(s.servers()) != 3 {
+		t.Fatalf("servers = %+v", s.servers())
+	}
+}

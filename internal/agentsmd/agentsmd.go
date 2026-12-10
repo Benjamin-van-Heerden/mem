@@ -120,6 +120,11 @@ var (
 // HasLegacy reports whether text holds a managed block from the Python coding harness.
 func HasLegacy(text string) bool { return legacyBlock.MatchString(text) }
 
+// OutsideLegacy returns what text holds besides the Python coding harness's managed blocks.
+func OutsideLegacy(text string) string {
+	return strings.TrimSpace(extraLegacyBlock.ReplaceAllString(text, ""))
+}
+
 // ReplaceLegacy swaps the Python coding harness's first managed block for the mem
 // block in the same position, drops any further harness blocks and adds an empty memories block.
 func ReplaceLegacy(text, version string, kind Kind) (string, error) {
@@ -234,6 +239,10 @@ func SetMemory(text, name, body string) (string, error) {
 	for _, line := range strings.Split(body, "\n") {
 		if strings.HasPrefix(line, "## ") || strings.Contains(line, memoriesOpen) || strings.Contains(line, memoriesClose) {
 			return text, errors.New("memory content must not contain level-2 headings or memories tags; use ### for sub-headings")
+		}
+		// A second block tag on a line of its own makes AGENTS.md unreadable to every later onboard.
+		if tag := strings.TrimSpace(line); tag == blockOpen || tag == blockClose {
+			return text, fmt.Errorf("memory content must not have %s on a line of its own: it marks mem's own block in AGENTS.md. Put it in a sentence or indent it differently", tag)
 		}
 	}
 	memories, err := Memories(text)

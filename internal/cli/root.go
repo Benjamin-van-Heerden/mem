@@ -93,7 +93,14 @@ func (a *app) user(cmd *cobra.Command, p project.Project) (string, error) {
 }
 
 // publish commits and pushes mem-owned paths so teammates see the change, and describes the outcome.
-func publish(ctx context.Context, p project.Project, message string, paths ...string) string {
+func publish(ctx context.Context, p project.Project, online bool, message string, paths ...string) string {
+	if !online {
+		// Offline, as `mem onboard --offline` asks: the commit waits for the next sync to push it.
+		if err := git.Commit(ctx, p.Root, message, paths...); err != nil {
+			return fmt.Sprintf("⚠️ Saved locally but could not commit (%v). Tell the user; commit %s together with the next commit.", err, strings.Join(paths, ", "))
+		}
+		return "Committed: " + message + " (not pushed, since this run is offline: the next `mem sync` pushes it)"
+	}
 	pushed, err := git.CommitPaths(ctx, p.Root, message, paths...)
 	var line string
 	switch {

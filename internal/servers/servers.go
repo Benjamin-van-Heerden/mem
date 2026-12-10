@@ -111,7 +111,10 @@ func look(ctx context.Context, roots []string) (snapshot, []Server) {
 func run(ctx context.Context, name string, args ...string) string {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	// A locale with a decimal comma makes ps print CPU as "99,4", which does not parse.
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, _ := cmd.Output()
 	return string(out)
 }
 

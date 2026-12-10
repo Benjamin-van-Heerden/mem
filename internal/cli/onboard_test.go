@@ -220,9 +220,16 @@ func TestOnboardDeletesTheOldHarnessCLAUDECopyAndFlagsItsOwnFile(t *testing.T) {
 		{"untracked harness copy", harnessCopy, false, false},
 		{"committed harness copy", harnessCopy, true, false},
 		{"own instructions", "# Claude notes\n", true, true},
+		{"own notes around the harness block", harnessCopy + "\nNever touch the billing tables.\n", false, true},
+		{"own notes that mention the harness tags", "The old <core_instructions> block and its </core_instructions> tag are gone.\n", false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			mine, _ := sharedProject(t)
+			// The harness wrote CLAUDE.md as a copy of AGENTS.md, so the project's own heading is in both.
+			agents, _ := os.ReadFile(filepath.Join(mine, "AGENTS.md"))
+			writeFile(t, mine, "AGENTS.md", "# Project\n\n"+string(agents))
+			run(t, mine, "commit", "--quiet", "-am", "Project heading")
+			run(t, mine, "push", "--quiet")
 			writeFile(t, mine, "CLAUDE.md", c.content)
 			if c.tracked {
 				run(t, mine, "add", "CLAUDE.md")
@@ -239,7 +246,7 @@ func TestOnboardDeletesTheOldHarnessCLAUDECopyAndFlagsItsOwnFile(t *testing.T) {
 			if c.kept != flagged || !c.kept && !strings.Contains(out, "Removed CLAUDE.md, a copy of the old harness instructions") {
 				t.Fatalf("onboard output:\n%s", out)
 			}
-			if status := run(t, mine, "status", "--porcelain"); status != "" {
+			if status := run(t, mine, "status", "--porcelain"); status != "" && (c.tracked || !c.kept) {
 				t.Fatalf("uncommitted after onboard:\n%s", status)
 			}
 			if local, remote := run(t, mine, "rev-parse", "HEAD"), run(t, mine, "rev-parse", "origin/dev"); local != remote {
@@ -291,5 +298,27 @@ func TestOnboardLinksSkillsAnAgentWroteSoClaudeCodeFindsThem(t *testing.T) {
 	}
 	if again := mem(t, mine, "onboard"); strings.Contains(again, "Linked .claude/skills") {
 		t.Fatalf("onboard linked the skills again:\n%s", again)
+	}
+}
+
+func TestOfflineOnboardCommitsItsUpdatesWithoutPushing(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	config := filepath.Join(mine, ".mem", "config.toml")
+	data, _ := os.ReadFile(config)
+	os.WriteFile(config, []byte(strings.Replace(string(data), "schema = 5", "schema = 4", 1)), 0o644)
+	run(t, mine, "commit", "--quiet", "-am", "A project from before schema 5")
+	run(t, mine, "push", "--quiet")
+	remote := run(t, mine, "ls-remote", "origin", "refs/heads/dev")
+
+	out := mem(t, mine, "onboard", "--offline")
+	if !strings.Contains(out, "Committed: Update mem project files (not pushed, since this run is offline") {
+		t.Fatalf("onboard --offline output:\n%s", out)
+	}
+	if after := run(t, mine, "ls-remote", "origin", "refs/heads/dev"); after != remote {
+		t.Fatalf("onboard --offline pushed: %s -> %s", remote, after)
+	}
+	if err := memErr(t, mine, "memory", "set", "tags", "Wrap rules like this:\n</mem>\nand so on."); err == nil || !strings.Contains(err.Error(), "on a line of its own") {
+		t.Fatalf("a memory that would close mem's block: %v", err)
 	}
 }

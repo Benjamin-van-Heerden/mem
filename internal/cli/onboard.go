@@ -88,7 +88,7 @@ func (a *app) onboardCommand() *cobra.Command {
 					return err
 				}
 			} else {
-				if updates, err = applyUpdates(ctx, &p); err != nil {
+				if updates, err = applyUpdates(ctx, &p, !offline); err != nil {
 					return err
 				}
 				if templateLines, err = syncTemplates(ctx, &p, !offline); err != nil {
@@ -259,7 +259,7 @@ func renderReleases(out io.Writer, p project.Project, st release.Status) {
 		outside int
 	}{{g.Staging, st.StagingOutside}, {g.Production, st.ProductionOutside}} {
 		if b.outside > 0 {
-			fmt.Fprintf(out, "⚠️ %s/%s has %d commit(s) that are not on %s, so promotion cannot fast-forward it. Tell the user; bring them into %s with `git merge --no-ff --no-edit %s/%s` on %s, then push.\n", g.Remote, b.name, b.outside, g.Development, g.Development, g.Remote, b.name, g.Development)
+			fmt.Fprintf(out, "⚠️ %s/%s has %d commit(s) that are not on %s, so promotion cannot fast-forward it. Tell the user; bring them into %s with `git merge --no-ff --no-edit %s/%s` on %s, then run `mem sync`.\n", g.Remote, b.name, b.outside, g.Development, g.Development, g.Remote, b.name, g.Development)
 		}
 	}
 }

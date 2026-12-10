@@ -157,7 +157,7 @@ func (a *app) specStart() *cobra.Command {
 			if previous != "" && previous != user {
 				fmt.Fprintf(out, "Previously assigned to %s. Tell the user so they can let %s know.\n", previous, previous)
 			}
-			fmt.Fprintln(out, publish(cmd.Context(), p, "Start spec "+s.Slug, p.Rel(s.Dir)))
+			fmt.Fprintln(out, publish(cmd.Context(), p, true, "Start spec "+s.Slug, p.Rel(s.Dir)))
 			others := a.otherSpecs(cmd, p, s.Slug)
 			pending := work.PendingTasks(tasks)
 			var lines []string
