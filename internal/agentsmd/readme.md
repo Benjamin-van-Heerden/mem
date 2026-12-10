@@ -238,7 +238,7 @@ Work lands on the development branch. Releases only fast-forward the staging and
 - Onboard reports the latest release, how far staging and development are ahead, and any commits on staging or production that development lacks.
 - After a release, `mem promote` and `mem deploy` list the project's dev servers (see Dev servers). A release needs none, so the agent stops the ones its own session started without asking. Every other one goes to you, also a detached one nothing is connected to: it may be a tunnel or a local database set up on purpose.
 
-Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back as a fast-forward, pushing through `mem sync` and deleting the branch afterwards. A branch whose changes are already in the development branch, as after a squash merge, is left as it is: mem says so and suggests deleting it. A branch cut from staging or production instead, such as a hotfix, is left alone too: mem never rebases it onto unreleased work, and does not push it while it tracks the branch it was cut from. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
+Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back as a fast-forward, pushing through `mem sync` and deleting the branch afterwards. When that rebase conflicts on a branch you have pushed, mem asks for it to be done by hand and publishes the result at the next `mem sync`. A branch that has been merged, or whose changes are already in the development branch as after a squash merge, is left as it is: mem says so and suggests deleting it. A branch cut from staging or production instead, such as a hotfix, is left alone too: mem never rebases it onto unreleased work. mem pushes a branch only to the branch of the same name on the remote, whatever it was created from. When a branch other than your own feature branch was force-pushed by someone, mem neither follows the rewrite nor pushes the dropped commits back: it lists them and leaves the choice to you. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
 A single-branch project (`[git] single_branch = true`) has only its development branch and makes no releases: `mem promote` and `mem deploy` refuse.
 
@@ -263,7 +263,7 @@ The `[claude]`, `[codex]` and `[cursor]` settings turn these off.
 **Git hooks** are installed in the repository's hooks directory. mem never overwrites a hook it did not write.
 
 - `post-commit` prints the work-log measure after each of your commits. It also notes unpushed commits once there are three or more, and a structure doc that has fallen behind.
-- With `protect = true`, `pre-commit` and `pre-push` refuse commits on staging or production, and pushes to them that do not come from `mem promote` or `mem deploy`. In a single-branch project they guard the `base` branch instead.
+- With `protect = true`, `pre-commit` and `pre-push` refuse commits on staging or production, and pushes to them that do not come from `mem promote` or `mem deploy`. In a single-branch project they guard the `base` branch instead. mem's own commands that commit (`task complete`, `task drop`, `spec start`, `spec complete`, `log commit`) refuse on those branches with or without the hooks.
 
 ## Local files
 

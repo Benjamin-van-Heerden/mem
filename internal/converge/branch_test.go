@@ -354,3 +354,58 @@ func TestSyncNeitherRebasesNorPushesABranchCutFromAReleaseBranch(t *testing.T) {
 	run(t, p.Root, "branch", "--quiet", "--no-track", "main", "origin/main")
 	fix("hotfix2", "main")
 }
+
+func TestSyncPublishesAPushedFeatureBranchOnceItsConflictWasResolvedByHand(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other, p := clones(t)
+	run(t, p.Root, "switch", "--quiet", "-c", "feature")
+	write(t, p.Root, "shared.txt", "mine\n")
+	run(t, p.Root, "commit", "--quiet", "-am", "mine")
+	run(t, p.Root, "push", "--quiet", "-u", "origin", "feature")
+	pushChange(t, other, "shared.txt", "theirs\n")
+
+	if r := Sync(ctx, p); !nudged(r, "would conflict in shared.txt") || !nudged(r, "Then run `mem sync`, which publishes the rebased branch") {
+		t.Fatalf("report = %+v", r)
+	}
+	// The user resolves the rebase as the nudge says.
+	runErr(p.Root, "rebase", "origin/dev")
+	write(t, p.Root, "shared.txt", "both\n")
+	run(t, p.Root, "add", ".")
+	run(t, p.Root, "-c", "core.editor=true", "rebase", "--continue")
+	resolved := run(t, p.Root, "rev-parse", "HEAD")
+
+	r := Sync(ctx, p)
+	if !strings.Contains(strings.Join(r.Done, "\n"), "Pushed the rebased feature to origin") || len(r.Nudges) > 1 {
+		t.Fatalf("report = %+v", r)
+	}
+	if now := run(t, p.Root, "rev-parse", "HEAD"); now != resolved {
+		t.Fatalf("sync changed the resolved branch: %s, was %s", now, resolved)
+	}
+	if now := run(t, p.Root, "ls-remote", "origin", "refs/heads/feature"); !strings.HasPrefix(now, resolved) {
+		t.Fatalf("origin/feature is not the resolved branch: %s", now)
+	}
+	if _, err := runErr(p.Root, "config", "--get", leaseKey("feature")); err == nil {
+		t.Fatal("the lease record outlived the push")
+	}
+}
+
+func TestSyncLeavesAFeatureBranchThatWasMergedWithAMergeCommit(t *testing.T) {
+	t.Parallel()
+	other, p := clones(t)
+	featureBranch(t, p.Root)
+	run(t, p.Root, "push", "--quiet", "-u", "origin", "feature")
+	pushed := run(t, p.Root, "rev-parse", "HEAD")
+	// Merged on the Git host, as a pull request with a merge commit.
+	run(t, other, "fetch", "--quiet")
+	run(t, other, "merge", "--quiet", "--no-ff", "--no-edit", "origin/feature")
+	run(t, other, "push", "--quiet")
+
+	r := Sync(context.Background(), p)
+	if len(r.Done) > 0 || !nudged(r, "every commit on it is already in origin/dev: it has been merged") || !nudged(r, "git branch -d feature") {
+		t.Fatalf("report = %+v", r)
+	}
+	if now := run(t, p.Root, "ls-remote", "origin", "refs/heads/feature"); !strings.HasPrefix(now, pushed) {
+		t.Fatalf("development's commits were pushed to the merged branch: %s", now)
+	}
+}

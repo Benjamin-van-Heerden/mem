@@ -28,7 +28,7 @@ func TestCommitPathsCommitsOnlyGivenPathsAndPushes(t *testing.T) {
 	mustRun(t, repo, "add", "code.go")
 	write(t, repo, ".mem/todos/x.md", "todo\n")
 
-	pushed, err := CommitPaths(ctx, repo, "Claim todo x", ".mem/todos/x.md")
+	pushed, err := CommitPaths(ctx, repo, "origin", "Claim todo x", ".mem/todos/x.md")
 	if err != nil || !pushed {
 		t.Fatalf("pushed=%v err=%v", pushed, err)
 	}
@@ -94,7 +94,7 @@ func TestPushReportsARemoteThatMovedOnInOneLine(t *testing.T) {
 	mustRun(t, repo, "fetch", "--quiet")
 	mustRun(t, repo, "branch", "--quiet", "--set-upstream-to", "origin/dev")
 
-	err := Push(context.Background(), repo)
+	err := Push(context.Background(), repo, "origin", "dev")
 	if !errors.Is(err, ErrPush) || err.Error() != "the remote has commits this checkout does not have yet" {
 		t.Fatalf("Push error = %v", err)
 	}
@@ -135,5 +135,32 @@ func TestWorktreesListsTheMainCheckoutAndLinkedOnes(t *testing.T) {
 	got := Worktrees(context.Background(), linked)
 	if len(got) != 2 || filepath.Base(got[0]) != "repo" || filepath.Base(got[1]) != "feature" {
 		t.Fatalf("worktrees = %v", got)
+	}
+}
+
+func TestPushGoesToTheBranchOfTheSameNameWhateverTheBranchTracks(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	remote, repo := filepath.Join(base, "remote.git"), filepath.Join(base, "repo")
+	mustRun(t, base, "init", "--quiet", "--bare", "-b", "main", remote)
+	mustRun(t, base, "clone", "--quiet", remote, repo)
+	mustRun(t, repo, "config", "user.name", "Test")
+	mustRun(t, repo, "config", "user.email", "test@example.com")
+	mustRun(t, repo, "commit", "--quiet", "--allow-empty", "-m", "released")
+	mustRun(t, repo, "push", "--quiet", "-u", "origin", "main")
+	released := mustRun(t, repo, "rev-parse", "origin/main")
+	// A hotfix branch cut from production tracks it, and with push.default=upstream a bare push would go there.
+	mustRun(t, repo, "config", "push.default", "upstream")
+	mustRun(t, repo, "switch", "--quiet", "-c", "hotfix", "origin/main")
+	mustRun(t, repo, "commit", "--quiet", "--allow-empty", "-m", "fix")
+
+	if err := Push(context.Background(), repo, "origin", "hotfix"); err != nil {
+		t.Fatal(err)
+	}
+	if now := mustRun(t, repo, "ls-remote", "origin", "refs/heads/main"); !strings.HasPrefix(now, released) {
+		t.Fatalf("the push moved production: %s", now)
+	}
+	if mustRun(t, repo, "ls-remote", "origin", "refs/heads/hotfix") == "" {
+		t.Fatal("hotfix was not pushed under its own name")
 	}
 }

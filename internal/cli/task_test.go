@@ -259,3 +259,34 @@ func TestTaskCompleteWithoutPathsCommitsOnlyTheRecord(t *testing.T) {
 		t.Fatalf("working tree after the commit:\n%s", status)
 	}
 }
+
+func TestRecordCommandsCommitNothingOnProductionEvenWithoutTheGitHooks(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "spec", "new", "Search")
+	mem(t, mine, "task", "new", "Index", "Build the index.", "--spec", "search")
+	mem(t, mine, "spec", "start", "search")
+	mem(t, mine, "promote", "staging")
+	mem(t, mine, "promote", "production")
+	// A checkout without mem's hooks, as when Git runs them from another directory.
+	run(t, mine, "config", "core.hooksPath", t.TempDir())
+	run(t, mine, "switch", "--quiet", "main")
+	before := run(t, mine, "rev-parse", "HEAD")
+
+	for _, args := range [][]string{
+		{"task", "complete", "index", "Built.", "--spec", "search"},
+		{"task", "drop", "index", "Not needed.", "--spec", "search"},
+		{"spec", "complete", "search"},
+		{"log", "commit"},
+	} {
+		if err := memErr(t, mine, args...); err == nil || !strings.Contains(err.Error(), "main only moves by promotion") || !strings.Contains(err.Error(), "run this command again") {
+			t.Fatalf("mem %s on production: %v", strings.Join(args, " "), err)
+		}
+	}
+	if now := run(t, mine, "rev-parse", "HEAD"); now != before {
+		t.Fatal("a record command committed on production")
+	}
+	if status := run(t, mine, "status", "--porcelain"); status != "" {
+		t.Fatalf("a refused command changed records:\n%s", status)
+	}
+}

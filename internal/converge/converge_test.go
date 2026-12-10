@@ -209,3 +209,34 @@ func TestSyncKeepsALocalMergeCommitInsteadOfRebasingIt(t *testing.T) {
 		t.Fatalf("no merge nudge: %v", r.Nudges)
 	}
 }
+
+func TestSyncNeitherFollowsNorRestoresARewrittenDevelopmentBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other, p := clones(t)
+	pushChange(t, other, "kept.txt", "kept\n")
+	run(t, p.Root, "pull", "--quiet")
+	had := run(t, p.Root, "rev-parse", "HEAD")
+
+	// A teammate drops that commit from development and force-pushes another in its place.
+	run(t, other, "reset", "--quiet", "--hard", "HEAD~1")
+	write(t, other, "instead.txt", "instead\n")
+	run(t, other, "add", ".")
+	run(t, other, "commit", "--quiet", "-m", "instead")
+	run(t, other, "push", "--quiet", "--force")
+	rewritten := run(t, other, "rev-parse", "HEAD")
+
+	// The second run fetches nothing new and must still know: the rewrite is not settled yet.
+	for run := 1; run <= 2; run++ {
+		r := Push(ctx, p, Sync(ctx, p))
+		if !nudged(r, "origin/dev was rewritten (force-pushed): 1 commit(s) this checkout got from it are no longer on it") || !nudged(r, "change kept.txt") || len(r.Done) > 0 {
+			t.Fatalf("run %d: report = %+v", run, r)
+		}
+	}
+	if now := run(t, p.Root, "rev-parse", "HEAD"); now != had {
+		t.Fatalf("the checkout followed the rewrite: %s, was %s", now, had)
+	}
+	if now := run(t, p.Root, "ls-remote", "origin", "refs/heads/dev"); !strings.HasPrefix(now, rewritten) {
+		t.Fatalf("the dropped commit was pushed back: %s", now)
+	}
+}

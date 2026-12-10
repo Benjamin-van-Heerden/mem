@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/converge"
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
@@ -15,7 +16,7 @@ import (
 // own commits would otherwise land and be pushed there, ahead of development. It returns lines for 🔄 UPDATES, and
 // stuck when the checkout is still on the guarded branch, so onboard must not commit or push. Detached checkouts
 // and single-branch projects are left to the usual nudges.
-func leaveGuardedBranch(ctx context.Context, p project.Project) (lines []string, stuck bool) {
+func leaveGuardedBranch(ctx context.Context, p project.Project, offline bool) (lines []string, stuck bool) {
 	g := p.Config.Git
 	branch := git.CurrentBranch(ctx, p.Root)
 	if g.SingleBranch || !g.Guarded(branch) {
@@ -26,7 +27,22 @@ func leaveGuardedBranch(ctx context.Context, p project.Project) (lines []string,
 		lines = append(lines, fmt.Sprintf("⚠️ The local %s branch has %d commit(s) that are not on %s. They stay on %s, which only moves through `mem promote`. Tell the user; if they belong in the shared history, bring them into %s.", branch, n, g.Remote, branch, g.Development))
 	}
 	args := []string{"switch", "--quiet", g.Development}
-	if !refExists(ctx, p.Root, "refs/heads/"+g.Development) && refExists(ctx, p.Root, "refs/remotes/"+g.Remote+"/"+g.Development) {
+	if !refExists(ctx, p.Root, "refs/heads/"+g.Development) {
+		remoteRef := "refs/remotes/" + g.Remote + "/" + g.Development
+		if !refExists(ctx, p.Root, remoteRef) {
+			// A clone of one branch only, as `git clone --depth 1` makes and cloud sandboxes do, has no development
+			// branch and is set up never to fetch one.
+			fetch := fmt.Sprintf("git remote set-branches --add %s %s && git fetch %s %s", g.Remote, g.Development, g.Remote, g.Development)
+			if !offline {
+				fetchCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				git.Run(fetchCtx, p.Root, "remote", "set-branches", "--add", g.Remote, g.Development)
+				git.Run(fetchCtx, p.Root, "fetch", "--quiet", g.Remote, g.Development)
+				cancel()
+			}
+			if !refExists(ctx, p.Root, remoteRef) {
+				return append(lines, fmt.Sprintf("⚠️ This checkout is on %s, which only moves through `mem promote`, and this clone holds no %s branch to switch to: it was cloned with one branch only. Onboard committed and pushed nothing. Tell the user; fetch the branch (`%s`), then run `mem onboard` again.", branch, g.Development, fetch)), true
+			}
+		}
 		args = []string{"switch", "--quiet", "--create", g.Development, "--track", g.Remote + "/" + g.Development}
 	}
 	if _, err := git.Run(ctx, p.Root, args...); err != nil {

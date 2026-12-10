@@ -194,6 +194,9 @@ func (a *app) logCommit() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := commitBranch(ctx, p); err != nil {
+				return err
+			}
 			ref, paths, err := logCommitArgs(p.Root, args)
 			if err != nil {
 				return err

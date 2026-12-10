@@ -13,6 +13,7 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/agentsmd"
 	"github.com/Benjamin-van-Heerden/mem/internal/buildinfo"
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
+	"github.com/Benjamin-van-Heerden/mem/internal/hooks"
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 	"github.com/spf13/cobra"
 )
@@ -92,8 +93,24 @@ func (a *app) user(cmd *cobra.Command, p project.Project) (string, error) {
 	return project.User(cmd.Context(), p)
 }
 
+// commitBranch refuses a command that commits while the checkout is on a branch commits are never made on: staging,
+// production or a single-branch project's base. The Git hooks refuse such a commit too, but only where they are
+// installed and find mem; mem's own commands hold to the rule without them, and before they change any record.
+func commitBranch(ctx context.Context, p project.Project) error {
+	if p.Folder() {
+		return nil
+	}
+	if err := hooks.PreCommit(ctx, p); err != nil {
+		return fmt.Errorf("%v, then run this command again", err)
+	}
+	return nil
+}
+
 // publish commits and pushes mem-owned paths so teammates see the change, and describes the outcome.
 func publish(ctx context.Context, p project.Project, online bool, message string, paths ...string) string {
+	if err := hooks.PreCommit(ctx, p); err != nil {
+		return fmt.Sprintf("⚠️ Saved locally but not committed: %v. Tell the user; commit %s there.", err, strings.Join(paths, ", "))
+	}
 	if !online {
 		// Offline, as `mem onboard --offline` asks: the commit waits for the next sync to push it.
 		if err := git.Commit(ctx, p.Root, message, paths...); err != nil {
@@ -101,7 +118,7 @@ func publish(ctx context.Context, p project.Project, online bool, message string
 		}
 		return "Committed: " + message + " (not pushed, since this run is offline: the next `mem sync` pushes it)"
 	}
-	pushed, err := git.CommitPaths(ctx, p.Root, message, paths...)
+	pushed, err := git.CommitPaths(ctx, p.Root, p.Config.Git.Remote, message, paths...)
 	var line string
 	switch {
 	case errors.Is(err, git.ErrPush):

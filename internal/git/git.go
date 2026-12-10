@@ -23,10 +23,14 @@ func Run(ctx context.Context, dir string, args ...string) (string, error) {
 func RunEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", InternalEnv+"=1"), env...)
+	// When the context ends, Git is killed, but a hook it started keeps the output pipes open: without a limit mem
+	// would wait for the hook all the same.
+	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	// ErrWaitDelay means Git itself succeeded and something it started still held its output open.
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		message := strings.TrimSpace(stderr.String())
 		if message == "" {
 			message = err.Error()
@@ -152,14 +156,17 @@ func CommitAll(ctx context.Context, root, message string) error {
 	return err
 }
 
-// Push pushes the current branch to its upstream within PushTimeout. Failures wrap ErrPush.
-func Push(ctx context.Context, root string) error {
+// Push pushes branch to the branch of the same name on remote within PushTimeout. The destination is spelled out:
+// a bare `git push` goes wherever the branch's tracking and push.default settings say, which for a branch created
+// from origin/main is production. Failures wrap ErrPush.
+func Push(ctx context.Context, root, remote, branch string) error {
 	pushCtx, cancel := context.WithTimeout(ctx, PushTimeout)
 	defer cancel()
-	if _, err := Run(pushCtx, root, "push", "--quiet"); err != nil {
+	if _, err := Run(pushCtx, root, "push", "--quiet", remote, "refs/heads/"+branch+":refs/heads/"+branch); err != nil {
 		switch {
 		case pushCtx.Err() != nil:
-			err = fmt.Errorf("no response from the remote within %s", PushTimeout)
+			// A pre-push hook runs inside the push and counts toward the limit.
+			err = fmt.Errorf("the push did not finish within %s; a slow pre-push hook counts toward that", PushTimeout)
 		case strings.Contains(err.Error(), "(fetch first)") || strings.Contains(err.Error(), "(non-fast-forward)"):
 			err = ErrRemoteAhead
 		}
@@ -175,16 +182,17 @@ func (e pushError) Error() string        { return e.cause.Error() }
 func (e pushError) Is(target error) bool { return target == ErrPush }
 func (e pushError) Unwrap() error        { return e.cause }
 
-// CommitPaths commits only the given paths, then pushes when the branch has an
-// upstream. A failed or timed-out push wraps ErrPush; the commit is kept.
-func CommitPaths(ctx context.Context, root, message string, paths ...string) (pushed bool, err error) {
+// CommitPaths commits only the given paths, then pushes when the branch has a
+// counterpart of the same name on remote. A failed or timed-out push wraps ErrPush; the commit is kept.
+func CommitPaths(ctx context.Context, root, remote, message string, paths ...string) (pushed bool, err error) {
 	if err := Commit(ctx, root, message, paths...); err != nil {
 		return false, err
 	}
-	if _, err := Run(ctx, root, "rev-parse", "--abbrev-ref", "@{upstream}"); err != nil {
+	branch := CurrentBranch(ctx, root)
+	if _, err := Run(ctx, root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+branch); branch == "" || err != nil {
 		return false, nil
 	}
-	if err := Push(ctx, root); err != nil {
+	if err := Push(ctx, root, remote, branch); err != nil {
 		return false, err
 	}
 	return true, nil

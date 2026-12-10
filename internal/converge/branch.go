@@ -15,6 +15,13 @@ func feature(r Report) bool {
 	return r.Branch != "" && r.Branch != r.Dev && !r.Guarded && !r.Base && r.From == "" && r.HasRemote
 }
 
+// merged reports a published feature branch with no commit that development lacks while development has moved on:
+// it was merged there, by a merge commit or a fast-forward. Rebasing it would only move it along development and
+// push development's commits to its remote copy.
+func merged(r Report) bool {
+	return feature(r) && r.Upstream != "" && r.DevAhead == 0 && r.DevBehind > 0
+}
+
 // startedFrom names the staging, production or base branch that branch was cut from, or "". Such a branch, a
 // hotfix on production for one, holds released code and must not be rebased onto unreleased development. Commits
 // cannot tell: production is part of development's history, so a branch cut from production looks like one cut
@@ -39,26 +46,21 @@ func startedFrom(ctx context.Context, p project.Project, branch string) string {
 	return ""
 }
 
-// tracksRelease reports a branch whose upstream is the staging, production or base branch it was cut from: a push
-// from it would go to a branch mem never pushes to.
-func tracksRelease(r Report) bool {
-	return r.From != "" && r.Upstream == r.From
-}
-
 // followDevelopment rebases a feature branch onto a development branch that has moved on, so the branch never
 // drifts far and merging it back is a fast-forward. A branch already pushed is force-pushed with a lease, but only
 // when every commit on its remote copy outside development is the user's; a branch others commit to is never
-// rewritten. A rebase that would conflict is aborted and reported, leaving the branch as it was.
-func followDevelopment(ctx context.Context, p project.Project, r Report) Report {
+// rewritten. A rebase that would conflict is aborted and reported, leaving the branch as it was. resolved says the
+// user has since done that rebase by hand (rebasedByHand), which leaves only the push.
+func followDevelopment(ctx context.Context, p project.Project, r Report, resolved bool) Report {
 	r.devHandled = true
 	behind := r.DevBehind
-	if r.Upstream != "" && r.Behind > 0 {
+	if r.Upstream != "" && r.Behind > 0 && !resolved {
 		// The branch still lacks commits of its own remote copy, pushed from another machine and not brought in
 		// (a conflict, or a file in the way), which the nudge above reports. Rebasing and force-pushing now would
 		// delete them from the remote: the lease only proves nobody pushed since the fetch.
 		return r
 	}
-	if r.Dirty {
+	if behind > 0 && r.Dirty {
 		r.Nudges = append(r.Nudges, fmt.Sprintf("%s is %d commit(s) behind %s, and uncommitted changes prevent rebasing it. Commit the work in progress, then run `mem sync` to bring %s in.", r.Branch, behind, r.Development, r.Dev))
 		return r
 	}
@@ -74,21 +76,31 @@ func followDevelopment(ctx context.Context, p project.Project, r Report) Report 
 		return r
 	}
 	lease, _ := git.Run(ctx, p.Root, "rev-parse", "--verify", "--quiet", r.Upstream)
-	if _, err := git.Run(ctx, p.Root, "rebase", "--quiet", r.Development); err != nil {
-		conflicts, _ := git.Run(ctx, p.Root, "diff", "--name-only", "--diff-filter=U")
-		git.Run(ctx, p.Root, "rebase", "--abort")
-		files := strings.Join(strings.Fields(conflicts), ", ")
-		if files == "" {
-			files = "files Git did not name"
+	if behind > 0 {
+		if _, err := git.Run(ctx, p.Root, "rebase", "--quiet", r.Development); err != nil {
+			conflicts, _ := git.Run(ctx, p.Root, "diff", "--name-only", "--diff-filter=U")
+			git.Run(ctx, p.Root, "rebase", "--abort")
+			files := strings.Join(strings.Fields(conflicts), ", ")
+			if files == "" {
+				files = "files Git did not name"
+			}
+			line := fmt.Sprintf("%s is %d commit(s) behind %s, and rebasing it would conflict in %s, so mem left it unchanged. Tell the user; resolve it while the conflict is small: `git rebase %s`, fix the conflicts, `git rebase --continue`.", r.Branch, behind, r.Development, files, r.Development)
+			if published {
+				// The rebased branch can then only be published by replacing its remote copy. mem does that at the
+				// next sync, provided the remote copy is still the one whose commits were just found to be the user's.
+				git.Run(ctx, p.Root, "config", leaseKey(r.Branch), lease)
+				line += fmt.Sprintf(" Then run `mem sync`, which publishes the rebased branch in place of its copy on %s; do not push it yourself.", r.Remote)
+			}
+			r.Nudges = append(r.Nudges, line)
+			return r
 		}
-		r.Nudges = append(r.Nudges, fmt.Sprintf("%s is %d commit(s) behind %s, and rebasing it would conflict in %s, so mem left it unchanged. Tell the user; resolve it while the conflict is small: `git rebase %s`, fix the conflicts, `git rebase --continue`.", r.Branch, behind, r.Development, files, r.Development))
-		return r
+		r.Done = append(r.Done, fmt.Sprintf("Rebased %s onto %s (%d new commit(s)). Run the tests before continuing: code can break without a Git conflict.", r.Branch, r.Development, behind))
 	}
-	r.Done = append(r.Done, fmt.Sprintf("Rebased %s onto %s (%d new commit(s)). Run the tests before continuing: code can break without a Git conflict.", r.Branch, r.Development, behind))
 	if published {
 		if _, err := git.Run(ctx, p.Root, "push", "--quiet", "--force-with-lease=refs/heads/"+r.Branch+":"+lease, r.Remote, "HEAD:refs/heads/"+r.Branch); err != nil {
 			r.Nudges = append(r.Nudges, fmt.Sprintf("Pushing the rebased %s was refused (%s): someone pushed to it in the meantime, so nothing was overwritten. Tell the user; run `mem sync` to bring their commits in.", r.Branch, firstLine(err.Error())))
 		} else {
+			git.Run(ctx, p.Root, "config", "--unset", leaseKey(r.Branch))
 			r.Done = append(r.Done, fmt.Sprintf("Pushed the rebased %s to %s (with a lease, so nothing unseen was overwritten).", r.Branch, r.Remote))
 		}
 	}
@@ -97,14 +109,61 @@ func followDevelopment(ctx context.Context, p project.Project, r Report) Report 
 	return updated
 }
 
-// rewritten reports whether the upstream moved to a history that no longer contains its previous commit, as when
-// a teammate's or another checkout's mem rebased and force-pushed the branch.
-func rewritten(ctx context.Context, root string, r Report) bool {
-	if r.Before == "" || r.After == "" || r.Before == r.After {
+// leaseKey is where mem keeps, in the repository's own Git config, the commit a published feature branch's remote
+// copy was at when mem asked for its rebase onto development to be resolved by hand.
+func leaseKey(branch string) string { return "branch." + branch + ".mem-rebase-lease" }
+
+// rebasedByHand reports a published feature branch whose rebase onto development conflicted, was resolved by hand
+// as mem asked, and now differs from its remote copy only for that reason: the remote copy is still at the commit
+// recorded then, and the branch sits on development commits that copy lacks. Publishing it means replacing the
+// remote copy, which mem does here rather than rebasing the branch back onto its old self.
+func rebasedByHand(ctx context.Context, root string, r Report) bool {
+	if !feature(r) || r.Upstream == "" || r.Ahead == 0 || r.Behind == 0 || r.Dirty {
 		return false
 	}
-	_, err := git.Run(ctx, root, "merge-base", "--is-ancestor", r.Before, r.After)
-	return err != nil
+	lease, err := git.Run(ctx, root, "config", "--get", leaseKey(r.Branch))
+	if err != nil || lease == "" {
+		return false
+	}
+	if at, _ := git.Run(ctx, root, "rev-parse", "--verify", "--quiet", r.Upstream); at != lease {
+		// The remote copy has moved since: the record no longer says anything about it.
+		git.Run(ctx, root, "config", "--unset", leaseKey(r.Branch))
+		return false
+	}
+	base, err := git.Run(ctx, root, "merge-base", "HEAD", r.Development)
+	if err != nil {
+		return false
+	}
+	_, onCopy := git.Run(ctx, root, "merge-base", "--is-ancestor", base, r.Upstream)
+	return onCopy != nil
+}
+
+// dropped lists the commits of the current branch that its upstream once held and holds no longer, newest first
+// as "hash subject": the upstream was rewritten, as when a teammate's or another checkout's mem rebased and
+// force-pushed the branch. Git's reflog of the remote branch remembers what it held, so this stays known after the
+// fetch that brought the rewrite, however often mem runs before it is settled.
+func dropped(ctx context.Context, root, upstream string) []string {
+	fork, err := git.Run(ctx, root, "merge-base", "--fork-point", upstream, "HEAD")
+	if err != nil || fork == "" {
+		return nil
+	}
+	base, err := git.Run(ctx, root, "merge-base", upstream, "HEAD")
+	if err != nil || base == fork {
+		return nil
+	}
+	out, err := git.Run(ctx, root, "log", "--format=%h %s", base+".."+fork)
+	if err != nil || out == "" {
+		return nil
+	}
+	return strings.Split(out, "\n")
+}
+
+// some joins the first few of items, counting the rest.
+func some(items []string) string {
+	if len(items) > 3 {
+		return strings.Join(items[:3], "; ") + fmt.Sprintf("; and %d more", len(items)-3)
+	}
+	return strings.Join(items, "; ")
 }
 
 // otherAuthors lists the author emails in rangeSpec other than the configured user's.

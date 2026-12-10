@@ -415,7 +415,7 @@ func commitSetup(ctx context.Context, p project.Project, paths, editedBefore []s
 	if len(commit) == 0 {
 		return lines, edited
 	}
-	pushed, err := git.CommitPaths(ctx, p.Root, setupCommit, commit...)
+	pushed, err := git.CommitPaths(ctx, p.Root, p.Config.Git.Remote, setupCommit, commit...)
 	switch {
 	case errors.Is(err, git.ErrPush):
 		lines = append(lines, fmt.Sprintf("⚠️ Committed %q on %s, but the push failed (%v). Run `mem sync` to push it; tell the user if it still fails.", setupCommit, dev, err))

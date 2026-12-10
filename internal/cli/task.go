@@ -128,6 +128,9 @@ func (a *app) taskComplete() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := commitBranch(cmd.Context(), p); err != nil {
+				return err
+			}
 			s, err := a.taskSpec(cmd, p, specRef)
 			if err != nil {
 				return err
@@ -195,6 +198,9 @@ func (a *app) taskDrop() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)
 			if err != nil {
+				return err
+			}
+			if err := commitBranch(cmd.Context(), p); err != nil {
 				return err
 			}
 			s, err := a.taskSpec(cmd, p, specRef)

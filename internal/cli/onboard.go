@@ -54,7 +54,7 @@ func (a *app) onboardCommand() *cobra.Command {
 				return err
 			}
 			before := readKnowledge(p)
-			branchLines, stuck := leaveGuardedBranch(ctx, p)
+			branchLines, stuck := leaveGuardedBranch(ctx, p, offline)
 			if branchLines != nil && !stuck {
 				// Development may hold a different config than the branch the checkout was on.
 				if p, err = a.project(cmd); err != nil {

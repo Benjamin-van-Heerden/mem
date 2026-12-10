@@ -59,6 +59,9 @@ type Report struct {
 	Before, After string
 	// MainCheckout is the main working tree when this checkout is a linked worktree.
 	MainCheckout string
+	// Rewritten marks an upstream that was force-pushed on a branch mem never rewrites, which mem neither follows
+	// nor pushes to until the user has settled it.
+	Rewritten bool
 	// From is the staging, production or base branch this branch was cut from (startedFrom), or "".
 	From string
 	// InProgress names a Git operation that was started and not finished ("rebase", "merge", "cherry-pick").
@@ -93,11 +96,12 @@ func Sync(ctx context.Context, p project.Project) Report {
 		r.Nudges = append(r.Nudges, standingNudges(r, "")...)
 		return r
 	}
-	if r.Branch != "" && r.Upstream != "" && (r.Behind > 0 || rewritten(ctx, p.Root, r)) {
+	resolved := rebasedByHand(ctx, p.Root, r)
+	if !resolved && r.Branch != "" && r.Upstream != "" && (r.Behind > 0 || len(dropped(ctx, p.Root, r.Upstream)) > 0) {
 		r = update(ctx, p, r)
 	}
-	if feature(r) && r.DevBehind > 0 && !r.Landed {
-		r = followDevelopment(ctx, p, r)
+	if feature(r) && !r.Landed && !merged(r) && (r.DevBehind > 0 || resolved) {
+		r = followDevelopment(ctx, p, r, resolved)
 	}
 	r.Nudges = append(r.Nudges, standingNudges(r, "")...)
 	return r
@@ -126,6 +130,15 @@ func Local(ctx context.Context, p project.Project) Report {
 
 func update(ctx context.Context, p project.Project, r Report) Report {
 	behind, ahead := r.Behind, r.Ahead
+	lost := dropped(ctx, p.Root, r.Upstream)
+	if len(lost) > 0 && !feature(r) {
+		// Only a feature branch is ever rewritten, by its owner's mem. Anywhere else, following would silently drop
+		// commits here too, and pushing would silently restore them: both are the user's call.
+		head, _ := git.Run(ctx, p.Root, "rev-parse", "--short", "HEAD")
+		r.Rewritten = true
+		r.Nudges = append(r.Nudges, fmt.Sprintf("%s was rewritten (force-pushed): %d commit(s) this checkout got from it are no longer on it (%s). mem changed nothing and pushed nothing. Tell the user and settle it with them. To keep those commits: `git rebase %s` puts them on top of the new history, and `mem sync` pushes them again. To accept the rewrite: `git rebase --fork-point %s` drops them here too; they stay reachable as %s.", r.Upstream, len(lost), some(lost), r.Upstream, r.Upstream, head))
+		return r
+	}
 	switch {
 	case ahead == 0:
 		if _, err := git.Run(ctx, p.Root, "merge", "--ff-only", "--quiet", r.Upstream); err != nil {
@@ -141,7 +154,8 @@ func update(ctx context.Context, p project.Project, r Report) Report {
 		return r
 	default:
 		args := []string{"rebase", "--quiet", r.Upstream}
-		if rewritten(ctx, p.Root, r) {
+		was, _ := git.Run(ctx, p.Root, "rev-parse", "--short", "HEAD")
+		if len(lost) > 0 {
 			// Replay only the commits made here since the old upstream, not the old upstream's own commits.
 			args = []string{"rebase", "--quiet", "--fork-point", r.Upstream}
 		}
@@ -150,7 +164,11 @@ func update(ctx context.Context, p project.Project, r Report) Report {
 			r.Nudges = append(r.Nudges, fmt.Sprintf("%s has diverged from %s (%d local, %d incoming commit(s)). Rebasing hit conflicts, so it was aborted and nothing changed. Tell the user and resolve it together: `git rebase %s`, fix the conflicts, `git rebase --continue`.", r.Branch, r.Upstream, ahead, behind, r.Upstream))
 			return r
 		}
-		r.Done = append(r.Done, fmt.Sprintf("Rebased %d local commit(s) onto %s, which had %d new commit(s).", ahead, r.Upstream, behind))
+		if len(lost) > 0 {
+			r.Done = append(r.Done, fmt.Sprintf("Caught up with %s, which was rewritten (rebased and force-pushed from another checkout): the commits made here are now on top of it, and %d commit(s) it no longer holds were left out (%s). The branch as it was stays reachable as %s.", r.Upstream, len(lost), some(lost), was))
+		} else {
+			r.Done = append(r.Done, fmt.Sprintf("Rebased %d local commit(s) onto %s, which had %d new commit(s).", ahead, r.Upstream, behind))
+		}
 	}
 	updated := inspect(ctx, p)
 	updated.Fetched, updated.Done, updated.Nudges, updated.Before, updated.After = r.Fetched, r.Done, r.Nudges, r.Before, r.After
@@ -197,14 +215,12 @@ func standingNudges(r Report, behindAction string) []string {
 		return append(nudges, fmt.Sprintf("You are on %s, the base branch, which only takes in released code and is never committed to. Tell the user, and switch to %s (`git switch %s`) before making changes.", r.Branch, dev, dev))
 	}
 	if r.From != "" {
-		line := fmt.Sprintf("You are on %s, which was cut from %s rather than from %s, so mem leaves it as it is and does not rebase it onto %s.", r.Branch, r.From, dev, dev)
-		if tracksRelease(r) {
-			line += fmt.Sprintf(" It tracks %s, which mem never pushes to, so mem does not push it either: give it a remote branch of its own with `git push -u %s %s`.", r.From, r.Remote, r.Branch)
-		}
-		return append(nudges, line+fmt.Sprintf(" Tell the user; its work reaches the shared codebase only once it is merged into %s.", dev))
+		return append(nudges, fmt.Sprintf("You are on %s, which was cut from %s rather than from %s, so mem leaves it as it is and does not rebase it onto %s. Tell the user; its work reaches the shared codebase only once it is merged into %s.", r.Branch, r.From, dev, dev, dev))
 	}
 	if r.Branch != dev && r.Landed {
 		nudges = append(nudges, landedNudge(r))
+	} else if merged(r) {
+		nudges = append(nudges, fmt.Sprintf("You are on %s, and every commit on it is already in %s: it has been merged. Tell the user; unless they still want it, switch to %s (`git switch %s`) and delete it (`git branch -d %s`). Its copy on %s remains; ask them before deleting it (`git push %s --delete %s`).", r.Branch, r.Development, dev, dev, r.Branch, r.Remote, r.Remote, r.Branch))
 	} else if r.Branch != dev && r.DevBehind > 0 && !r.devHandled {
 		nudges = append(nudges, fmt.Sprintf("You are on %s, not the development branch %s, and it is %d commit(s) behind %s. Tell the user this branch is drifting from the shared codebase; bring %s into it soon and merge it back into %s as early as possible.", r.Branch, dev, r.DevBehind, r.Development, r.Development, dev))
 	} else if r.Branch != dev && r.DevAhead > 0 {
@@ -222,7 +238,7 @@ func standingNudges(r Report, behindAction string) []string {
 // times at most. Staging and production only move through promotion, and a single-branch project's base only takes
 // in released code, so guarded branches are never pushed.
 func Push(ctx context.Context, p project.Project, r Report) Report {
-	if !r.Fetched || r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || r.Guarded || tracksRelease(r) {
+	if !r.Fetched || r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || r.Guarded || r.Rewritten {
 		return r
 	}
 	stale := Unpushed(r)
@@ -233,7 +249,7 @@ func Push(ctx context.Context, p project.Project, r Report) Report {
 		}
 	}
 	for attempt := 1; ; attempt++ {
-		err := git.Push(ctx, p.Root)
+		err := git.Push(ctx, p.Root, r.Remote, r.Branch)
 		if err == nil {
 			if attempt > 1 {
 				r.Done = append(r.Done, fmt.Sprintf("%s moved on during the push, so mem caught up and pushed again.", r.Upstream))
@@ -277,7 +293,7 @@ func catchUp(ctx context.Context, p project.Project, r Report) (Report, bool) {
 // Unpushed describes local commits that are not on the upstream yet. Checks that
 // do not fetch leave it out: `mem sync` and record completion push after a fetch.
 func Unpushed(r Report) string {
-	if r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || tracksRelease(r) {
+	if r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || r.Rewritten {
 		return ""
 	}
 	return fmt.Sprintf("%d local commit(s) on %s are not pushed to %s. Tell the user, and push them at the next sensible point (`mem sync`) so everyone works on the same code.", r.Ahead, r.Branch, r.Upstream)
@@ -291,6 +307,10 @@ func Worktree(r Report) string {
 	branch := ""
 	if r.Branch != "" && r.Branch != r.Dev {
 		branch = fmt.Sprintf(" Its work sits on %s and reaches everyone only once that is merged into %s.", r.Branch, r.Dev)
+	}
+	if r.Branch != r.Dev {
+		// Git checks a branch out in one worktree only, so the `git switch` that other nudges give fails here.
+		branch += fmt.Sprintf(" While the main checkout has %s checked out, `git switch %s` fails here: do steps on %s in the main checkout.", r.Dev, r.Dev, r.Dev)
 	}
 	return fmt.Sprintf("This checkout is a Git worktree; the main checkout is %s. mem works toward one shared checkout on %s.%s Tell the user they are working in a worktree. If they intended it, carry on; if not, they should continue in the main checkout and turn off worktree sessions for this project in their coding agent.", r.MainCheckout, r.Dev, branch)
 }
@@ -334,13 +354,12 @@ func inspect(ctx context.Context, p project.Project) Report {
 	return r
 }
 
-// upstream names the branch's remote counterpart: its configured upstream, or else the remote branch of the same name.
+// upstream names the branch's remote counterpart: the branch of the same name on the project's remote, or "". The
+// upstream Git is configured to track does not count when it is another branch: `git switch -c feature origin/dev`
+// makes feature track development, and comparing with it or pushing to it would put the branch's commits there.
 func upstream(ctx context.Context, p project.Project, branch string) string {
-	if name, err := git.Run(ctx, p.Root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"); err == nil {
+	if name := p.Config.Git.Remote + "/" + branch; refExists(ctx, p.Root, "refs/remotes/"+name) {
 		return name
-	}
-	if refExists(ctx, p.Root, "refs/remotes/"+p.Config.Git.Remote+"/"+branch) {
-		return p.Config.Git.Remote + "/" + branch
 	}
 	return ""
 }

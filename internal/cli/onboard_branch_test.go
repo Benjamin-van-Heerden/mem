@@ -148,3 +148,24 @@ func TestOnboardCommitsNothingOnADeletedDevelopmentBranchWithUnpublishedWork(t *
 		t.Fatalf("onboard did not say that dev was deleted:\n%s", out)
 	}
 }
+
+func TestOnboardFetchesDevelopmentInACloneOfProductionOnly(t *testing.T) {
+	t.Parallel()
+	mine, _ := productionClone(t)
+	base := filepath.Dir(mine)
+	clone := filepath.Join(base, "sandbox")
+	// A shallow clone, as a cloud sandbox makes: one branch, and set up never to fetch another. The file URL
+	// makes Git honour --depth for a local remote.
+	run(t, base, "clone", "--quiet", "--depth", "1", "file://"+filepath.Join(base, "remote.git"), clone)
+	run(t, clone, "config", "user.name", "Sandbox")
+	run(t, clone, "config", "user.email", "sandbox@example.com")
+
+	offline := mem(t, clone, "onboard", "--offline")
+	if !strings.Contains(offline, "this clone holds no dev branch to switch to") || !strings.Contains(offline, "git remote set-branches --add origin dev && git fetch origin dev") {
+		t.Fatalf("offline onboard in a one-branch clone:\n%s", offline)
+	}
+	out := mem(t, clone, "onboard")
+	if branch := run(t, clone, "branch", "--show-current"); branch != "dev" || !strings.Contains(out, "Switched from main to dev") {
+		t.Fatalf("onboard left the clone on %s:\n%s", branch, out)
+	}
+}

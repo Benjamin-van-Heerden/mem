@@ -130,6 +130,9 @@ func (a *app) specStart() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := commitBranch(cmd.Context(), p); err != nil {
+				return err
+			}
 			user, err := a.user(cmd, p)
 			if err != nil {
 				return err
@@ -187,6 +190,9 @@ func (a *app) specComplete() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)
 			if err != nil {
+				return err
+			}
+			if err := commitBranch(cmd.Context(), p); err != nil {
 				return err
 			}
 			s, err := work.FindSpec(p, args[0])
