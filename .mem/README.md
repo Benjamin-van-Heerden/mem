@@ -32,6 +32,8 @@ AGENTS.md                  agent instructions: mem's managed block, the project 
 
 Everything here except `.mem/local/` is committed and shared. Most of these appear only once something uses them: `init` writes the config, the two guides, `AGENTS.md`, the hook files and the `.gitignore` entry, along with any template items and setup, then commits them on the development branch as "Set up mem" and pushes it. A file that already had uncommitted edits stays out of that commit, for you to commit with them. The rest arrives with `mem structure`, the first spec, todo or log, a template, or a file you add yourself.
 
+A `.gitignore` rule written for something else can also match these files: a bare `logs`, common in Node projects, also matches `.mem/logs/`, and Git then never shows the work logs as something to commit. `init` and every onboard name such a rule in a ⚠️ line until it no longer matches `.mem/` (`/logs` matches only the top-level folder), and `mem log commit` refuses a log that Git ignores.
+
 ### AGENTS.md
 
 `AGENTS.md` holds three parts, in order:
@@ -234,13 +236,13 @@ Work lands on the development branch. Releases only fast-forward the staging and
 - Onboard reports the latest release, how far staging and development are ahead, and any commits on staging or production that development lacks.
 - After a release, `mem promote` and `mem deploy` list the project's dev servers (see Dev servers). A release needs none, so the agent stops the ones that are clearly safe to stop without asking: those its own session started, and detached ones nothing is connected to. The rest may be in use elsewhere and go to you.
 
-Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
+Other branches are based on the development branch. mem keeps a short-lived branch rebased onto it when that is clean, and nudges to merge it back as a fast-forward, pushing through `mem sync` and deleting the branch afterwards. A branch whose changes are already in the development branch, as after a squash merge, is left as it is: mem says so and suggests deleting it. A long-lived branch built on released code sets `[git] base` and takes that code in by merge commits only.
 
 A single-branch project (`[git] single_branch = true`) has only its development branch and makes no releases: `mem promote` and `mem deploy` refuse.
 
 ## Dev servers
 
-Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, and who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session).
+Agents start dev servers and forget them, and with several sessions at once they add up. On macOS and Linux, onboard and `mem log new` list under 🖥️ DEV SERVERS the processes that listen on a port and work inside the project or one of its worktrees, never anything else on the machine. For each they show the port, how long it has run, its CPU, whether anything is connected to it (a browser, a proxy or another server using it), who started it (this agent session, another one still running, a detached process whose starter has exited, or something outside an agent session).
 
 The agent stops a server with `mem servers stop <pid>`, never any other way. It stops the process that started the server, such as `bun run dev`, and everything under it, so no child is left running on its own: SIGTERM first, then SIGKILL for whatever still runs 5 seconds later. It reports what stopped. It looks the servers up again first and refuses, stopping nothing, when a pid is not one of the project's dev servers at that moment, so a reused pid, a shell, an agent or anything else on the machine is never signalled.
 
