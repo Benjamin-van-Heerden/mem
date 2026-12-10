@@ -192,3 +192,21 @@ func TestReleasesBringTheLocalStageBranchAlong(t *testing.T) {
 		t.Fatalf("a checked-out local test was moved or not reported (line %q)", line)
 	}
 }
+
+func TestANewVersionMustComeAfterEveryReleasedVersion(t *testing.T) {
+	t.Parallel()
+	p := setup(t)
+	run(t, p.Root, "tag", "v0.9.0")
+	run(t, p.Root, "tag", "v0.10.0")
+	run(t, p.Root, "tag", "v2026.12.10.1")
+	for version, want := range map[string]string{"v0.10.0": "already released", "v0.9.1": "does not come after the latest release, v0.10.0", "v0.10.1": "", "v1.0.0": ""} {
+		err := CheckNewVersion(context.Background(), p.Root, version)
+		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
+			t.Errorf("CheckNewVersion(%s) = %v; want %q", version, err, want)
+		}
+	}
+	p.Config.Release.VersionTags = true
+	if err := CheckVersion(p, "v1.04.0"); err == nil {
+		t.Error("a version with a leading zero is accepted")
+	}
+}

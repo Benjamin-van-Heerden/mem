@@ -17,7 +17,8 @@ const NotesPath = ".mem/local/release-notes.md"
 
 const maxNoteCommits = 30
 
-var draftMarker = regexp.MustCompile(`^<!-- mem:release ([0-9a-f]{7,64}) -->\n`)
+// The marker is found after a byte order mark or blank lines, which an editor may put before it.
+var draftMarker = regexp.MustCompile(`^\x{FEFF}?\s*<!-- mem:release ([0-9a-f]{7,64}) -->\n`)
 
 type specSummary struct {
 	Slug, Title, Overview string
@@ -87,6 +88,8 @@ func GeneratedMessage(ctx context.Context, p project.Project, pl Plan) string {
 
 // DraftCommit returns the commit a draft was written for, and the notes without the marker.
 func DraftCommit(draft string) (commit, notes string) {
+	// A draft saved with Windows line endings would hide the marker and put carriage returns into the tag.
+	draft = strings.ReplaceAll(draft, "\r\n", "\n")
 	m := draftMarker.FindStringSubmatch(draft)
 	if m == nil {
 		return "", strings.TrimSpace(draft)

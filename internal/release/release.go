@@ -21,7 +21,8 @@ const PromoteEnv = "MEM_PROMOTE"
 
 const networkTimeout = 60 * time.Second
 
-var versionTag = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+// A release version has no leading zeros: v1.04.0 is not semantic versioning, and release tooling rejects it.
+var versionTag = regexp.MustCompile(`^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$`)
 
 type Commit struct {
 	Hash    string
@@ -73,9 +74,19 @@ func Prepare(ctx context.Context, p project.Project, stage, to string) (Plan, er
 
 	sourceTip, err := commitOf(ctx, p.Root, remoteRef(p, source))
 	if err != nil {
-		return pl, fmt.Errorf("%s/%s does not exist; push %s before promoting", remote, source, source)
+		if stage == "production" {
+			return pl, fmt.Errorf("%s/%s does not exist; run `mem promote staging` first", remote, source)
+		}
+		return pl, fmt.Errorf("%s/%s does not exist; push %s with `mem sync` before promoting", remote, source, source)
 	}
 	pl.To = sourceTip
+	// Production takes what staging holds, and staging only ever holds development's history. Commits pushed or
+	// merged straight into staging would otherwise be released without development having them.
+	if dev := p.Config.Git.Development; stage == "production" {
+		if outside, err := commits(ctx, p.Root, remoteRef(p, dev)+".."+sourceTip, true); err == nil && len(outside) > 0 {
+			return pl, fmt.Errorf("%s/%s has %d commit(s) that are not on %s, so they cannot be released. Tell the user. To bring them into the shared history, run `git switch %s`, `mem sync`, `git merge --no-ff --no-edit %s/%s`, `mem sync`, then `mem promote staging` and `mem promote production`", remote, source, len(outside), dev, dev, remote, source)
+		}
+	}
 	if to != "" {
 		if pl.To, err = commitOf(ctx, p.Root, to); err != nil {
 			return pl, fmt.Errorf("unknown commit %q", to)
@@ -90,7 +101,9 @@ func Prepare(ctx context.Context, p project.Project, stage, to string) (Plan, er
 			return pl, nil
 		}
 		if !isAncestor(ctx, p.Root, pl.From, pl.To) {
-			if isAncestor(ctx, p.Root, pl.To, pl.From) {
+			// Only a chosen commit can be behind the stage. Without one, a stage ahead of its source holds commits
+			// the source lacks, such as a hotfix made there, and that is divergence.
+			if to != "" && isAncestor(ctx, p.Root, pl.To, pl.From) {
 				pl.BehindStage = true
 				return pl, nil
 			}
@@ -148,7 +161,12 @@ func push(ctx context.Context, p project.Project, pl Plan, notes string) error {
 	args := append([]string{"push", "--atomic", "--quiet", p.Config.Git.Remote}, refs...)
 	if _, err := git.RunEnv(pushCtx, p.Root, []string{PromoteEnv + "=1"}, args...); err != nil {
 		if pl.Tag != "" {
-			git.Run(ctx, p.Root, "tag", "--delete", pl.Tag)
+			// The tag must go even when the command was interrupted: left behind, it blocks the same release
+			// later, and a push that follows tags would publish it without the branch.
+			git.Run(context.WithoutCancel(ctx), p.Root, "tag", "--delete", pl.Tag)
+		}
+		if errors.Is(pushCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("the push did not finish within %s and nothing was promoted. A slow pre-push hook or connection can cause this; run the command again: %w", networkTimeout, err)
 		}
 		return fmt.Errorf("push failed and nothing was promoted; if someone else just promoted, run the command again: %w", err)
 	}
@@ -190,6 +208,34 @@ func CheckVersion(p project.Project, version string) error {
 		return errors.New("this project names releases after their version ([release] version_tags = true); run `mem promote production --version vX.Y.Z` with the next version")
 	case p.Config.Release.VersionTags && !versionTag.MatchString(version):
 		return fmt.Errorf("%q is not a release version; use the form v1.4.0", version)
+	}
+	return nil
+}
+
+// CheckNewVersion refuses a release version that is already tagged or does not come after the latest version tag.
+// It reads the local tags, which Prepare has just fetched.
+func CheckNewVersion(ctx context.Context, root, version string) error {
+	out, err := git.Run(ctx, root, "tag", "--list", "v*")
+	if err != nil {
+		return err
+	}
+	parts := func(tag string) (n [3]int) {
+		for i, field := range strings.SplitN(strings.TrimPrefix(tag, "v"), ".", 3) {
+			n[i], _ = strconv.Atoi(field)
+		}
+		return n
+	}
+	next := parts(version)
+	for _, tag := range strings.Fields(out) {
+		if !versionTag.MatchString(tag) {
+			continue
+		}
+		switch have := parts(tag); {
+		case have == next:
+			return fmt.Errorf("%s is already released; choose the next version", tag)
+		case slices.Compare(have[:], next[:]) > 0:
+			return fmt.Errorf("%s does not come after the latest release, %s; choose a later version", version, tag)
+		}
 	}
 	return nil
 }

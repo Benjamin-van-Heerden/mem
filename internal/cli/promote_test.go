@@ -137,3 +137,59 @@ func memErr(t *testing.T, root string, args ...string) error {
 	cmd.SetArgs(append(args, "--dir", root))
 	return cmd.Execute()
 }
+
+func TestProductionReleaseRefusesWhatWasNotReviewedOrIsNotOnDevelopment(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	releaseConfig(t, mine, "notes = true")
+	draft := filepath.Join(mine, ".mem", "local", "release-notes.md")
+	mem(t, mine, "promote", "staging")
+	mem(t, mine, "promote", "production")
+
+	// An agent rewrote the notes without the line that records the commit they were written for.
+	if err := os.WriteFile(draft, []byte("# Release notes\r\n\r\nReviewed.\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := memErr(t, mine, "promote", "production", "--confirm"); err == nil || !strings.Contains(err.Error(), "has lost its first line") {
+		t.Fatalf("confirming notes without their marker: %v", err)
+	}
+	// Saved with Windows line endings, the marker still counts and the tag holds no carriage returns.
+	mem(t, mine, "promote", "production")
+	data, _ := os.ReadFile(draft)
+	if err := os.WriteFile(draft, []byte(strings.ReplaceAll(string(data), "\n", "\r\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := mem(t, mine, "promote", "production", "--confirm"); !strings.Contains(out, "✅ PROMOTED") {
+		t.Fatalf("confirm output:\n%s", out)
+	}
+	tag := run(t, mine, "describe", "--tags", "--exact-match", "origin/main")
+	if notes := run(t, mine, "for-each-ref", "--format=%(contents)", "refs/tags/"+tag); strings.Contains(notes, "\r") {
+		t.Fatalf("tag message has carriage returns: %q", notes)
+	}
+
+	// A hotfix committed straight to production is divergence, not "already current".
+	run(t, mine, "switch", "--quiet", "--detach", "origin/main")
+	commit(t, mine, "hotfix.go")
+	run(t, mine, "push", "--quiet", "--no-verify", "origin", "HEAD:main")
+	run(t, mine, "switch", "--quiet", "dev")
+	if err := memErr(t, mine, "promote", "production"); err == nil || !strings.Contains(err.Error(), "origin/main has 1 commit(s) that are not on test") {
+		t.Fatalf("promoting over a hotfix on production: %v", err)
+	}
+}
+
+func TestProductionReleaseRefusesStagingCommitsThatDevelopmentLacks(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "promote", "staging")
+	run(t, mine, "switch", "--quiet", "--detach", "origin/test")
+	commit(t, mine, "straight_to_staging.go")
+	run(t, mine, "push", "--quiet", "--no-verify", "origin", "HEAD:test")
+	run(t, mine, "switch", "--quiet", "dev")
+	err := memErr(t, mine, "promote", "production")
+	if err == nil || !strings.Contains(err.Error(), "origin/test has 1 commit(s) that are not on dev, so they cannot be released") {
+		t.Fatalf("releasing a commit development lacks: %v", err)
+	}
+	if main := run(t, mine, "ls-remote", "origin", "refs/heads/main"); strings.Contains(main, run(t, mine, "rev-parse", "origin/test")) {
+		t.Fatalf("production moved: %s", main)
+	}
+}

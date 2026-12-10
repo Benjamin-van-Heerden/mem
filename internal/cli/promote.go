@@ -89,6 +89,9 @@ func (a *app) promoteCommand() *cobra.Command {
 				}
 			}
 			if pl.Tag != "" && version != "" {
+				if err := release.CheckNewVersion(ctx, p.Root, version); err != nil {
+					return err
+				}
 				pl.Tag = version
 			}
 			var notes string
@@ -113,6 +116,9 @@ func (a *app) promoteCommand() *cobra.Command {
 					if notes, err = confirmedNotes(p, pl); err != nil {
 						return err
 					}
+					// A draft kept from an earlier run can carry another tag in its heading: the day or the version
+					// may have changed since.
+					notes = releaseHeading.ReplaceAllString(notes, "# Release "+pl.Tag)
 				} else {
 					notes = release.GeneratedMessage(ctx, p, pl)
 				}
@@ -240,7 +246,12 @@ func confirmedNotes(p project.Project, pl release.Plan) (string, error) {
 		return "", err
 	}
 	commit, notes := release.DraftCommit(string(data))
-	if commit != "" && commit != pl.To {
+	if commit == "" {
+		// Without the marker nothing says which commit the notes were reviewed for, so a release that has moved
+		// on since would go out under them.
+		return "", fmt.Errorf("%s has lost its first line (`<!-- mem:release … -->`), which records the commit the notes were written for. Keep a copy of your text, run `mem promote production` to draft the notes again, and leave that line in place when you put the text back", release.NotesPath)
+	}
+	if commit != pl.To {
 		return "", fmt.Errorf("the release notes were drafted for %s, but production would now move to %s; run `mem promote production` to draft them again", commit[:7], pl.To[:7])
 	}
 	if notes == "" {
