@@ -289,12 +289,29 @@ func renderSpec(out io.Writer, p project.Project, s work.Spec) error {
 	if err != nil {
 		return err
 	}
+	writeSpec(out, p, s, tasks, false)
+	return nil
+}
+
+// specDigestBytes is how much of a spec's body a digest shows: enough to say what the spec is for.
+const specDigestBytes = 2500
+
+// writeSpec prints a spec with its tasks. A digest is what onboard shows of a spec too long to print whole: the start
+// of its body and its next pending task, with the rest named and left to `mem spec show`.
+func writeSpec(out io.Writer, p project.Project, s work.Spec, tasks []work.Task, digest bool) {
 	output.Section(out, "📋 SPEC: "+s.Meta.Title)
 	fmt.Fprintf(out, "Slug: %s\nStatus: %s\nAssigned to: %s\nFile: %s\n\n", s.Slug, s.Meta.Status, orDash(s.Meta.AssignedTo), p.Rel(s.Path()))
-	fmt.Fprintln(out, strings.TrimSpace(s.Body))
+	body := strings.TrimSpace(s.Body)
+	if digest {
+		shown, omitted := excerpt(body, specDigestBytes)
+		if body = shown; omitted != "" {
+			body += fmt.Sprintf("\n\n✂️ Not shown: %s. Read all of it with `mem spec show %s` before working on this spec.", omitted, s.Slug)
+		}
+	}
+	fmt.Fprintln(out, body)
 	if len(tasks) == 0 {
 		fmt.Fprintln(out, "\n### Tasks\n\nNo tasks yet.")
-		return nil
+		return
 	}
 	fmt.Fprintln(out, "\n### Tasks")
 	for _, t := range tasks {
@@ -305,13 +322,16 @@ func renderSpec(out io.Writer, p project.Project, s work.Spec) error {
 			fmt.Fprintf(out, "\n- [~] %s (%s), dropped: %s\n", t.Meta.Title, t.Slug, t.DropReason())
 		}
 	}
-	for _, t := range work.PendingTasks(tasks) {
+	pending := work.PendingTasks(tasks)
+	for i, t := range pending {
 		fmt.Fprintf(out, "\n- [ ] %s (%s)\n", t.Meta.Title, t.Slug)
-		if body := strings.TrimSpace(t.Body); body != "" {
+		if body := strings.TrimSpace(t.Body); body != "" && (!digest || i == 0) {
 			fmt.Fprintf(out, "\n%s\n", indent(body, "  "))
 		}
 	}
-	return nil
+	if digest && len(pending) > 1 {
+		fmt.Fprintf(out, "\n✂️ Only the next pending task is described here: `mem spec show %s` describes the others.\n", s.Slug)
+	}
 }
 
 func taskProgress(s work.Spec) string {

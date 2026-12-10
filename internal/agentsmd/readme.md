@@ -100,13 +100,15 @@ Only `schema`, `name`, `description` and `[git]` are written by `init`; every ot
 2. Leaves staging or production for the development branch, if the checkout is on one.
 3. Fetches and brings the branch up to date: fast-forward, or a rebase of commits that were never pushed. When that is not safe, as with a conflict, it changes nothing and explains the problem.
 4. Applies mem's updates: upgrades the project format, rewrites the managed block of `AGENTS.md`, this guide and `install.md`, keeps the hook entries and Git hooks in place, and syncs template items. It commits and pushes what it changed.
-5. Prints the context: setup in progress, the structure doc, docs, runnable output, the active spec with its tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), the dev servers running from the project (see Dev servers), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
+5. Prints the context: setup in progress, the structure doc, docs, runnable output, your active specs with their tasks, other open specs and todos, the 🧹 QUEUE of records that have stood still (see below), the dev servers running from the project (see Dev servers), branches that look forgotten, and recent work logs, followed by release status and an instruction for the agent. When the context is long, it goes to `.mem/local/onboard.md` and onboard tells the agent to read all of it.
+
+The context is read in every session, so onboard keeps it short. The structure doc and the docs are printed whole, since every session needs them, and flagged with ⚠️ when they grow long (see below). Records are shown as far as a session needs them to see where things stand: a long active spec as a digest and a long log by its start, each naming what is left out after ✂️ and the command that prints all of it. A context that is still longer than some file tools read at once says to read the file in parts.
 
 `mem sync` repeats step 3 at any time, pushes committed work and reports what teammates pushed since the last fetch.
 
 ## The structure doc
 
-`.mem/structure.md` is a map of the codebase: overview, layout, key modules, data flow, common changes, entry points, commands, conventions. Onboard prints it in full. Agents keep it current as they change what it describes, rather than regenerating it.
+`.mem/structure.md` is a map of the codebase: overview, layout, key modules, data flow, common changes, entry points, commands, conventions. Onboard prints it in full, and flags it with ⚠️ past 24,000 bytes, asking the agent to offer to condense it. Agents keep it current as they change what it describes, rather than regenerating it.
 
 It is a map, not a manual. Each module gets a few lines: what it is for, the files to start from and what it depends on. Flows are short arrow chains. Common changes say which files a typical change touches and what must change with them. Behaviour, edge cases and history stay in the code and docs. An update replaces what changed rather than adding to it, so the doc stays at that level as the code grows. A project upgraded to schema 5 whose doc was written to the earlier template, without a Common Changes section, gets a critical todo to reshape it from the code.
 
@@ -118,7 +120,7 @@ Markdown, `.mem/`, `AGENTS.md`, lockfiles, binaries and generated or vendored fi
 
 ## Docs
 
-Every `.mem/docs/<name>.md` is printed in full at every onboard, in name order, so each one costs context in every session. Use docs for what every session needs: product rules, a domain glossary, an integration's constraints. Guides that matter only for some tasks belong in skills, which agents load when they are relevant.
+Every `.mem/docs/<name>.md` is printed in full at every onboard, in name order, so each one costs context in every session. Use docs for what every session needs: product rules, a domain glossary, an integration's constraints. Guides that matter only for some tasks belong in skills, which agents load when they are relevant. When the docs together pass 12,000 bytes, onboard flags them with ⚠️ and their sizes, and asks the agent to offer to shorten them or move such guides into skills.
 
 ## Runnables
 
@@ -163,7 +165,7 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - `mem spec complete <spec>` refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
-Onboard shows the active spec in full, with its pending tasks. `mem spec new` and `mem spec start` name your other specs that are finished or stalled, so new spec work does not leave them behind.
+Onboard shows your active specs with their tasks. They share 12,000 bytes: a spec whose text and pending tasks fit its share is printed whole. A longer one is shown as a digest: the start of its text, its task list, and the description of its next pending task only. `mem spec show <spec>` prints all of it, and the digest says to read that before working on the spec. `mem spec new` and `mem spec start` name your other specs that are finished or stalled, so new spec work does not leave them behind.
 
 ### The queue
 
@@ -200,7 +202,7 @@ A work log records a stretch of work as fact: its goal, what was done, decisions
 - Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
 
-Onboard shows your latest logs in full and lists other recent ones by title.
+Onboard shows your latest log, and up to two more of yours from the last 14 days while they fit 8,000 bytes together, and lists other recent ones by title. A latest log longer than that is cut there; `mem log show <log>` prints all of it.
 
 ## Memories and skills
 

@@ -26,10 +26,10 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 	if state.setup = setupNow; setupNow.present {
 		writeSetupSection(out, setup, setupNow)
 	}
-	if state.drift, err = writeStructure(ctx, out, p); err != nil {
+	if state.drift, state.longStructure, err = writeStructure(ctx, out, p); err != nil {
 		return state, err
 	}
-	if err := writeDocs(out, p); err != nil {
+	if state.longDocs, err = writeDocs(out, p); err != nil {
 		return state, err
 	}
 	if err := writeRunnables(ctx, out, p); err != nil {
@@ -110,32 +110,53 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 			fmt.Fprintln(out, "An earlier log of yours.")
 		}
 		if p.Folder() {
-			fmt.Fprintf(out, "Date: %s\n\n%s\n", l.Meta.Created, strings.TrimSpace(l.Body))
+			fmt.Fprintf(out, "Date: %s\n\n%s\n", l.Meta.Created, logBody(l))
 			continue
 		}
-		fmt.Fprintf(out, "Date: %s\nSpec: %s\n\n%s\n", l.Meta.Created, orDash(l.Meta.Spec), strings.TrimSpace(l.Body))
+		fmt.Fprintf(out, "Date: %s\nSpec: %s\n\n%s\n", l.Meta.Created, orDash(l.Meta.Spec), logBody(l))
 	}
 	return state, nil
 }
 
-// writeSpecs renders the user's active specs in full and lists the other open ones.
+// logBody is what onboard shows of a log: all of it, or its start when it is longer than fullLogBytes.
+func logBody(l work.Log) string {
+	shown, omitted := excerpt(l.Body, fullLogBytes)
+	if omitted != "" {
+		shown += fmt.Sprintf("\n\n✂️ Not shown: %s. Read all of it with `mem log show %s` when the work needs it.", omitted, l.Name)
+	}
+	return shown
+}
+
+// specBudget is the room the user's active specs share at onboard, in bytes.
+const specBudget = 12000
+
+// writeSpecs renders the user's active specs and lists the other open ones. An active spec is printed whole when its
+// body and pending tasks fit its share of specBudget, and as a digest otherwise.
 func writeSpecs(out io.Writer, p project.Project, user string, state *contextState) error {
 	specs, err := work.Specs(p, false)
 	if err != nil {
 		return err
 	}
+	var active []work.Spec
 	var others [][]string
-	for i, s := range specs {
+	for _, s := range specs {
 		if s.Meta.Status == work.SpecActive && s.Meta.AssignedTo == user {
-			if state.active == nil {
-				state.active = &specs[i]
-			}
-			if err := renderSpec(out, p, s); err != nil {
-				return err
-			}
+			state.active = append(state.active, s.Slug)
+			active = append(active, s)
 			continue
 		}
 		others = append(others, []string{s.Slug, s.Meta.Status, orDash(s.Meta.AssignedTo), taskProgress(s), s.Meta.Title})
+	}
+	for _, s := range active {
+		tasks, err := work.Tasks(s)
+		if err != nil {
+			return err
+		}
+		size := len(s.Body)
+		for _, t := range work.PendingTasks(tasks) {
+			size += len(t.Body)
+		}
+		writeSpec(out, p, s, tasks, size > specBudget/len(active))
 	}
 	output.Section(out, "📋 OPEN SPECS")
 	if len(others) == 0 {
@@ -146,14 +167,26 @@ func writeSpecs(out io.Writer, p project.Project, user string, state *contextSta
 	return nil
 }
 
-func writeStructure(ctx context.Context, out io.Writer, p project.Project) (structure.Drift, error) {
-	d, err := structure.Measure(ctx, p)
+// Sizes past which onboard flags the documents it prints whole in every session, in bytes.
+const (
+	longStructureBytes = 24000
+	longDocsBytes      = 12000
+)
+
+// kb rounds a size in bytes for a message.
+func kb(bytes int) string {
+	return fmt.Sprintf("%d KB", max(1, (bytes+500)/1000))
+}
+
+// writeStructure prints the structure doc. long is its size when that is past longStructureBytes.
+func writeStructure(ctx context.Context, out io.Writer, p project.Project) (d structure.Drift, long int, err error) {
+	d, err = structure.Measure(ctx, p)
 	if err != nil || d.Missing {
-		return d, err
+		return d, 0, err
 	}
 	data, err := os.ReadFile(structure.Path(p))
 	if err != nil {
-		return d, err
+		return d, 0, err
 	}
 	heading := "🗺️ CODEBASE AND STRUCTURE"
 	if p.Folder() {
@@ -163,8 +196,12 @@ func writeStructure(ctx context.Context, out io.Writer, p project.Project) (stru
 	if d.Stale() {
 		fmt.Fprintf(out, "⚠️ Out of date: %d code file(s) and %d line(s) changed since this doc was last updated. Refresh it with `mem structure`.\n\n", len(d.Changes), d.Lines)
 	}
+	if len(data) > longStructureBytes {
+		long = len(data)
+		fmt.Fprintf(out, "⚠️ Long: this doc is about %s, and every session reads all of it. A map rarely needs more than %s: condense it, keeping what says where things are and how they connect, and leaving the detail to the files themselves.\n\n", kb(long), kb(longStructureBytes))
+	}
 	fmt.Fprintln(out, strings.TrimSpace(string(data)))
-	return d, nil
+	return d, long, nil
 }
 
 func writeRunnables(ctx context.Context, out io.Writer, p project.Project) error {
@@ -185,33 +222,47 @@ func writeRunnables(ctx context.Context, out io.Writer, p project.Project) error
 	return nil
 }
 
-func writeDocs(out io.Writer, p project.Project) error {
+// writeDocs prints the project docs. long is their size together when that is past longDocsBytes.
+func writeDocs(out io.Writer, p project.Project) (long int, err error) {
 	paths, err := filepath.Glob(p.Path("docs", "*.md"))
 	if err != nil || len(paths) == 0 {
-		return err
+		return 0, err
 	}
-	output.Heading(out, "📚 PROJECT DOCS")
-	for _, path := range paths {
+	docs := make([]string, len(paths))
+	var sizes []string
+	total := 0
+	for i, path := range paths {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		output.File(out, p.Rel(path))
-		fmt.Fprintln(out, strings.TrimSpace(string(data)))
+		docs[i] = strings.TrimSpace(string(data))
+		sizes = append(sizes, fmt.Sprintf("%s %s", filepath.Base(path), kb(len(data))))
+		total += len(data)
 	}
-	return nil
+	output.Heading(out, "📚 PROJECT DOCS")
+	if total > longDocsBytes {
+		long = total
+		fmt.Fprintf(out, "⚠️ Long: these docs take about %s of every session's context (%s). Docs are for what every session needs. A guide that matters only for some tasks belongs in a skill (`.agents/skills/<name>/SKILL.md`), which agents load when it fits the task, and the rest can often be shortened.\n", kb(long), strings.Join(sizes, ", "))
+	}
+	for i, path := range paths {
+		output.File(out, p.Rel(path))
+		fmt.Fprintln(out, docs[i])
+	}
+	return long, nil
 }
 
 const (
 	recentLogDays = 14
 	recentLogMax  = 10
 	fullLogs      = 3
-	fullLogBytes  = 12000
+	fullLogBytes  = 8000
 )
 
-// recentLogs picks the logs to show in full, newest first: the user's latest and, since logs are checkpoints that
-// each cover a stretch of work, up to two more of theirs from the recent days while they fit fullLogBytes; or, when
-// the user has none, the latest log of anyone. It also lists the other logs of the recent days.
+// recentLogs picks the logs to show, newest first: the user's latest and, since logs are checkpoints that each cover
+// a stretch of work, up to two more of theirs from the recent days while they fit fullLogBytes together; or, when the
+// user has none, the latest log of anyone. The latest is shown even when it alone is longer, cut to fullLogBytes by
+// logBody. It also lists the other logs of the recent days.
 func recentLogs(logs []work.Log, user string, now time.Time) (full, others []work.Log) {
 	if len(logs) == 0 {
 		return nil, nil

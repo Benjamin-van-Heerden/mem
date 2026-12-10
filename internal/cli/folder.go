@@ -213,6 +213,9 @@ func renderFolderInstruction(out io.Writer, state contextState) {
 	if state.drift.Missing {
 		step("Mention that there is no structure doc yet, and offer to create one with `mem structure`.")
 	}
+	for _, line := range longDocSteps(state) {
+		step(line)
+	}
 	step("Summarize where things stand from the open todos and any runnable output. Use tables where they help. Work logs are background: do not present what an old log planned as open work unless a todo still holds it.")
 	step("Ask the user how they would like to proceed.")
 	lines = append(lines, "", "If the user has already said what to work on, confirm it briefly and continue with that instead of asking.", nameSession())

@@ -16,11 +16,15 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/release"
 	"github.com/Benjamin-van-Heerden/mem/internal/servers"
 	"github.com/Benjamin-van-Heerden/mem/internal/structure"
-	"github.com/Benjamin-van-Heerden/mem/internal/work"
 	"github.com/spf13/cobra"
 )
 
-const inlineContextLimit = 14000
+// A context longer than inlineContextLimit bytes goes to a file, and past readInPartsBytes onboard says how to read a
+// file that size: Claude Code's reader refuses one of roughly 65,000 bytes.
+const (
+	inlineContextLimit = 14000
+	readInPartsBytes   = 50000
+)
 
 func (a *app) onboardCommand() *cobra.Command {
 	var offline bool
@@ -174,6 +178,9 @@ func emitContext(out io.Writer, buf *bytes.Buffer, p project.Project) error {
 	output.Section(out, "📚 PROJECT CONTEXT")
 	fmt.Fprintf(out, "The project context is %d lines long and was written to %s.\n", bytes.Count(buf.Bytes(), []byte("\n")), p.Rel(path))
 	fmt.Fprintln(out, "You must read that file in full, every line, before doing anything else. A partial read is not enough.")
+	if buf.Len() > readInPartsBytes {
+		fmt.Fprintf(out, "It is about %s, which some file tools refuse to read at once. If yours does, read it in parts of a few hundred lines, one after the other, up to its last line.\n", kb(buf.Len()))
+	}
 	return nil
 }
 
@@ -208,7 +215,8 @@ func renderReport(out io.Writer, r converge.Report, offline bool) {
 }
 
 type contextState struct {
-	active           *work.Spec
+	// active holds the slugs of the user's active specs.
+	active           []string
 	drift            structure.Drift
 	updateWarnings   bool
 	templateWarnings bool
@@ -222,6 +230,9 @@ type contextState struct {
 	servers     []servers.Server
 	setup       setupState
 	baseMissing int
+	// longStructure and longDocs are the sizes of the structure doc and the docs when onboard flagged them as long.
+	longStructure int
+	longDocs      int
 }
 
 func renderReleases(out io.Writer, p project.Project, st release.Status) {
@@ -290,14 +301,21 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 	for _, line := range serverSteps(state.servers) {
 		step(line)
 	}
-	if state.active != nil {
-		step(fmt.Sprintf("Summarize where your active spec %s stands and name its next pending task.", state.active.Slug))
+	switch len(state.active) {
+	case 0:
+	case 1:
+		step(fmt.Sprintf("Summarize where your active spec %s stands and name its next pending task.", state.active[0]))
+	default:
+		step(fmt.Sprintf("Summarize where each of your active specs (%s) stands and name its next pending task.", strings.Join(state.active, ", ")))
 	}
 	switch {
 	case state.drift.Missing:
 		step("Mention that there is no codebase structure doc yet, and offer to create one with `mem structure`.")
 	case state.drift.Stale():
 		step("Mention that the codebase structure doc is out of date, and offer to refresh it with `mem structure`.")
+	}
+	for _, line := range longDocSteps(state) {
+		step(line)
 	}
 	if state.stale {
 		step("Go through each branch under ⏳ CHECK THESE with the user: it has probably been forgotten. Merge, delete or keep each as they decide.")
@@ -310,6 +328,18 @@ func renderOnboardInstruction(out io.Writer, r converge.Report, state contextSta
 	step("Ask the user how they would like to proceed.")
 	lines = append(lines, "", "If the user has already said what to work on, confirm it briefly and continue with that instead of asking.", nameSession())
 	output.Instruction(out, lines...)
+}
+
+// longDocSteps raise the documents onboard flagged as long: every session pays for them, so the user decides.
+func longDocSteps(state contextState) []string {
+	var steps []string
+	if state.longStructure > 0 {
+		steps = append(steps, fmt.Sprintf("Mention that the structure doc has grown to about %s, which every session reads in full, and offer to condense it to a map.", kb(state.longStructure)))
+	}
+	if state.longDocs > 0 {
+		steps = append(steps, fmt.Sprintf("Tell the user that the project docs take about %s of every session's context, and offer to shorten them or to move guides that matter only for some tasks into skills.", kb(state.longDocs)))
+	}
+	return steps
 }
 
 // onboardQueueSteps are the queue's steps at onboard: finished specs are bookkeeping and are completed whatever the
