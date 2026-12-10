@@ -185,3 +185,51 @@ func TestDroppingATaskLetsTheSpecCompleteAndCommitsOnlyTheRecord(t *testing.T) {
 		t.Fatalf("spec complete after the drop:\n%s", out)
 	}
 }
+
+func TestTaskCompleteLeavesTheTaskOpenWhenItsCommitFails(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "spec", "new", "Search")
+	mem(t, mine, "task", "new", "Index", "Build the index.", "--spec", "search")
+	if err := memErr(t, mine, "task", "complete", "index", "Built.", "--spec", "search"); err == nil || !strings.Contains(err.Error(), "still a draft") {
+		t.Fatalf("completing a task of a draft spec: %v", err)
+	}
+	if err := memErr(t, mine, "spec", "complete", "search"); err == nil || !strings.Contains(err.Error(), "still a draft") {
+		t.Fatalf("completing a draft spec: %v", err)
+	}
+	mem(t, mine, "spec", "start", "search")
+
+	writeFile(t, mine, "index.go", "package index\n")
+	record := filepath.Join(mine, ".mem", "specs", "search", "tasks", "01_index.md")
+	before, _ := os.ReadFile(record)
+	if err := memErr(t, mine, "task", "complete", "index", "Built.", "indx.go"); err == nil || !strings.Contains(err.Error(), "the task stays open") {
+		t.Fatalf("a mistyped path should fail the command: %v", err)
+	}
+	if after, _ := os.ReadFile(record); string(after) != string(before) {
+		t.Fatalf("the task record changed although nothing was committed:\n%s", after)
+	}
+	if staged := run(t, mine, "diff", "--cached", "--name-only", "--", ".mem"); staged != "" {
+		t.Fatalf("the task record was left staged: %s", staged)
+	}
+	if out := mem(t, mine, "task", "complete", "index", "Built.", "index.go"); !strings.Contains(out, "✅ TASK COMPLETED") || !strings.Contains(out, "Committed: Index") {
+		t.Fatalf("the same command with the right path should complete the task:\n%s", out)
+	}
+}
+
+func TestCompletingASpecWhoseSlugIsAlreadyArchivedTakesAFreeSlug(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "spec", "new", "Auth")
+	mem(t, mine, "spec", "start", "auth")
+	// A teammate's branch brought in an archived spec of the same slug.
+	writeFile(t, mine, ".mem/specs/archive/auth/spec.md", "---\ntitle: Auth\nstatus: completed\ncreated_at: \"2026-01-01T10:00:00+02:00\"\n---\n\nTheirs.\n")
+	if out := mem(t, mine, "spec", "complete", "auth"); !strings.Contains(out, "Archived to: .mem/specs/archive/auth_2") {
+		t.Fatalf("spec complete output:\n%s", out)
+	}
+	if out := mem(t, mine, "spec", "new", "Archive"); !strings.Contains(out, "archive_2") {
+		t.Fatalf("a spec named after the archive folder would never be listed:\n%s", out)
+	}
+	if out := mem(t, mine, "spec", "list"); !strings.Contains(out, "archive_2") {
+		t.Fatalf("spec list:\n%s", out)
+	}
+}

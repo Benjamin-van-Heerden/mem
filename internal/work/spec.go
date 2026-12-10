@@ -95,7 +95,7 @@ func readSpecs(dir string) ([]Spec, error) {
 		}
 		specs = append(specs, s)
 	}
-	sort.Slice(specs, func(i, j int) bool { return specs[i].Meta.Created < specs[j].Meta.Created })
+	sort.Slice(specs, func(i, j int) bool { return earlier(specs[i].Meta.Created, specs[j].Meta.Created) })
 	return specs, nil
 }
 
@@ -109,7 +109,8 @@ func FindSpec(p project.Project, ref string) (Spec, error) {
 
 func NewSpec(p project.Project, title string) (Spec, error) {
 	slug, err := uniqueSlug(recordSlug(title), func(s string) bool {
-		return pathExists(filepath.Join(specsDir(p), s)) || pathExists(filepath.Join(archiveDir(p), s))
+		// "archive" is the folder archived specs live in, so a spec of that name would never be listed.
+		return s == "archive" || pathExists(filepath.Join(specsDir(p), s)) || pathExists(filepath.Join(archiveDir(p), s))
 	})
 	if err != nil {
 		return Spec{}, err
@@ -125,22 +126,25 @@ func SaveSpec(s Spec) error {
 }
 
 // ArchiveSpec records a final status and moves the spec, with its tasks, into specs/archive/.
+// The move comes first, so a move that fails leaves the spec open as it was. An archived spec of the same slug, which
+// a teammate's branch can bring in, makes this one take the next free slug.
 func ArchiveSpec(p project.Project, s Spec, status, reason string) (Spec, error) {
-	s.Meta.Status = status
-	s.Meta.Completed = now()
-	s.Meta.Reason = reason
-	if err := SaveSpec(s); err != nil {
-		return s, err
-	}
-	target := filepath.Join(archiveDir(p), s.Slug)
 	if err := os.MkdirAll(archiveDir(p), 0o755); err != nil {
 		return s, err
 	}
+	slug, err := uniqueSlug(s.Slug, func(name string) bool { return pathExists(filepath.Join(archiveDir(p), name)) })
+	if err != nil {
+		return s, err
+	}
+	target := filepath.Join(archiveDir(p), slug)
 	if err := os.Rename(s.Dir, target); err != nil {
 		return s, fmt.Errorf("archive spec: %w", err)
 	}
-	s.Dir = target
-	return s, nil
+	s.Slug, s.Dir = slug, target
+	s.Meta.Status = status
+	s.Meta.Completed = now()
+	s.Meta.Reason = reason
+	return s, SaveSpec(s)
 }
 
 // ActiveSpecFor returns the single active spec assigned to user, if there is exactly one.

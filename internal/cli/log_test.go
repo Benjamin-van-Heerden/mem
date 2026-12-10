@@ -265,3 +265,35 @@ func TestFolderLogNewRaisesTodosDueForReview(t *testing.T) {
 		t.Fatalf("folder log new talks about commits:\n%s", out)
 	}
 }
+
+func TestLogCommitTakesTheNamedLogAndSkipsRecordsWithNothingToCommit(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	if out := mem(t, mine, "log", "new"); !strings.Contains(out, "Run `mem log commit test_user_") {
+		t.Fatalf("log new does not name its log in the commit command:\n%s", out)
+	}
+	logs, _ := filepath.Glob(filepath.Join(mine, ".mem/logs/*.md"))
+	template, _ := os.ReadFile(logs[0])
+	first := fillLog(t, mine)
+	// Another session of the same user starts a log of its own and has not filled it in.
+	later := time.Now().Add(time.Minute)
+	other := "test_user_" + later.Format("20060102_150405")
+	writeFile(t, mine, ".mem/logs/"+other+".md", fmt.Sprintf("---\ncreated_at: %q\nuser: test_user\n---\n%s", later.Format(time.RFC3339), strings.SplitN(string(template), "---\n", 3)[2]))
+
+	if err := memErr(t, mine, "log", "commit"); err == nil || !strings.Contains(err.Error(), "unfilled placeholder") {
+		t.Fatalf("log commit without a name takes the newest log, which is unfilled: %v", err)
+	}
+	rel, _ := filepath.Rel(mine, first)
+	if err := memErr(t, mine, "log", "commit", filepath.ToSlash(rel), ".mem/logs/"+other+".md"); err == nil || !strings.Contains(err.Error(), "never filled in") {
+		t.Fatalf("an unfilled log must not be committed as a record: %v", err)
+	}
+	out := mem(t, mine, "log", "commit", filepath.ToSlash(rel), ".mem/todos/already_deleted.md")
+	for _, want := range []string{"📝 WORK LOG COMMITTED: Tidy the parser", "Committed the log and the records you named", "Nothing to commit for .mem/todos/already_deleted.md"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log commit output lacks %q:\n%s", want, out)
+		}
+	}
+	if files := run(t, mine, "show", "--name-only", "--format=", "HEAD"); strings.TrimSpace(files) != filepath.ToSlash(rel) {
+		t.Fatalf("the log commit holds:\n%s", files)
+	}
+}

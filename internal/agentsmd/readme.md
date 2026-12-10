@@ -151,7 +151,7 @@ Runnables were files that ran by themselves until schema 3. The upgrade to schem
 
 ## Work records
 
-Records are Markdown files with YAML frontmatter, named by a readable slug made from the title. Commands accept the slug or an unambiguous title. They are for planned or tracked work: ordinary coding needs none of them.
+Records are Markdown files with YAML frontmatter, named by a readable slug made from the title. Commands accept the slug or an unambiguous title. The start of a slug is not enough: the error offers the slugs that begin with it. They are for planned or tracked work: ordinary coding needs none of them.
 
 ### Specs and tasks
 
@@ -160,9 +160,9 @@ A spec is a larger piece of planned work: `.mem/specs/<slug>/spec.md`, with sect
 - A spec moves from `draft` to `active` to `completed` or `abandoned`.
 - `mem spec new "<title>"` creates a draft. `mem task new "<title>" "<description>" --spec <spec>` adds a task.
 - `mem spec start <spec>` assigns the spec to you, marks it active and publishes that.
-- `mem task complete <task> "<notes>" <path>...` commits the named paths together with the task record. The task title is the commit subject and the notes are the body. It then syncs and pushes.
+- `mem task complete <task> "<notes>" <path>...` commits the named paths together with the task record. The task title is the commit subject and the notes are the body. It then syncs and pushes. When the commit fails, for example over a mistyped path, the task stays open and the command can be run again. A task is completed only in a started spec.
 - `mem task drop <task> "<reason>"` records that a task will not be done, when the user decides so: the task becomes `dropped`, with the reason in its body. Only the task record is committed, then mem syncs and pushes. A dropped task counts as settled, so the spec can still be completed, and the decision stays in the spec's own record.
-- `mem spec complete <spec>` refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
+- `mem spec complete <spec>` refuses a draft, and refuses while tasks are pending (neither completed nor dropped) or the branch is out of step with the shared codebase. Otherwise it moves the spec to `.mem/specs/archive/`, commits that, syncs and pushes.
 - `mem spec abandon <spec> --reason "<why>"` archives a spec without completing it.
 
 Onboard shows your active specs with their tasks. They share 12,000 bytes: a spec whose text and pending tasks fit its share is printed whole. A longer one is shown as a digest: the start of its text, its task list, and the description of its next pending task only. `mem spec show <spec>` prints all of it, and the digest says to read that before working on the spec. `mem spec new` and `mem spec start` name your other specs that are finished or stalled, so new spec work does not leave them behind.
@@ -198,7 +198,7 @@ A todo must not sit unread. `mem todo priority` also marks it reviewed (`reviewe
 A work log records a stretch of work as fact: its goal, what was done, decisions, the files affected and notes. It is never updated afterwards, so anything still open goes into a todo instead.
 
 - `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos, the 🧹 QUEUE (see The queue) and the running dev servers (see Dev servers), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
-- `mem log commit <path>...` refuses a log with unfilled placeholders. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes.
+- `mem log commit [<log>] <path>...` commits your newest log, or the one you name: `mem log new` prints the command with its log's name, so two sessions writing logs in one checkout each commit their own. It refuses a log with unfilled placeholders, also one named as a record. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes. A named path that holds nothing to commit, such as a todo whose removal is already committed, is reported and left out.
 - Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
 

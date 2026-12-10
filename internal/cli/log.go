@@ -120,7 +120,7 @@ func (a *app) logNew() *cobra.Command {
 				output.Instruction(out, lines...)
 				return nil
 			}
-			step("Run `mem log commit <path>...`, naming the .mem/ records you changed for this log, such as the todos you added, deleted or re-confirmed and `.mem/structure.md` (`mem log commit` alone when there are none): it commits them with the log, syncs with the shared codebase and pushes. Other sessions' records stay out.")
+			step(fmt.Sprintf("Run `mem log commit %s <path>...`, naming the .mem/ records you changed for this log, such as the todos you added, deleted or re-confirmed and `.mem/structure.md` (`mem log commit %s` alone when there are none): it commits them with the log, syncs with the shared codebase and pushes. Other sessions' records stay out.", l.Name, l.Name))
 			output.Instruction(out, lines...)
 			driftNudges(cmd.Context(), out, p)
 			return nil
@@ -218,6 +218,13 @@ func (a *app) logCommit() *cobra.Command {
 			if left := l.Unfilled(); len(left) > 0 {
 				return fmt.Errorf("%s still has %d unfilled placeholder(s): %s. Fill them in, then run `mem log commit` again", p.Rel(l.Path), len(left), strings.Join(left, " / "))
 			}
+			for _, path := range paths {
+				if name, ok := logName(path); ok && name != l.Name {
+					if other, err := work.FindLog(p, name); err == nil && len(other.Unfilled()) > 0 {
+						return fmt.Errorf("%s is a log that was started and never filled in, so it cannot be committed as a record. Fill it in and commit it with `mem log commit %s`, or delete the file if it was started by mistake", path, name)
+					}
+				}
+			}
 			// An ignored log never shows in git status, which would read as "already committed".
 			if rule := ignoreRule(ctx, p.Root, p.Rel(l.Path)); rule != "" {
 				return fmt.Errorf("%s is ignored by Git (%s), so it cannot be committed. %s, then run `mem log commit` again", p.Rel(l.Path), rule, ignoreRuleFix)
@@ -227,22 +234,38 @@ func (a *app) logCommit() *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
-			output.Section(out, "📝 WORK LOG COMMITTED: "+l.Heading())
-			fmt.Fprintf(out, "Log: %s\n", p.Rel(l.Path))
 			var warnings []string
-			records := append([]string{p.Rel(l.Path)}, paths...)
+			records := []string{p.Rel(l.Path)}
+			var unknown []string
+			for _, path := range paths {
+				// A todo whose removal is already committed, or a mistyped path, holds nothing to commit, and Git would
+				// refuse the whole commit over it.
+				if git.Known(ctx, p.Root, path) {
+					records = append(records, path)
+				} else {
+					unknown = append(unknown, path)
+				}
+			}
+			heading, result := "📝 WORK LOG COMMITTED: "+l.Heading(), "The log and the records you named were already committed."
 			if status, _ := git.Run(ctx, p.Root, append([]string{"status", "--porcelain", "--"}, records...)...); status != "" {
 				message := "Work log: " + l.Heading()
 				if err := git.Commit(ctx, p.Root, message, records...); err != nil {
+					heading, result = "⚠️ WORK LOG NOT COMMITTED: "+l.Heading(), ""
 					warnings = append(warnings, fmt.Sprintf("Could not commit the log and the records you named (%v). Tell the user, and commit them by hand.", err))
 				} else {
-					fmt.Fprintf(out, "Committed the log and the records you named: %s\n", message)
+					result = "Committed the log and the records you named: " + message
 					if notice := branchNotice(ctx, p); notice != "" {
-						fmt.Fprintln(out, notice)
+						result += "\n" + notice
 					}
 				}
-			} else {
-				fmt.Fprintln(out, "The log and the records you named were already committed.")
+			}
+			output.Section(out, heading)
+			fmt.Fprintf(out, "Log: %s\n", p.Rel(l.Path))
+			if result != "" {
+				fmt.Fprintln(out, result)
+			}
+			if len(unknown) > 0 {
+				fmt.Fprintf(out, "Nothing to commit for %s: not in the working tree and not in Git, so it was already committed or the path is mistyped.\n", strings.Join(unknown, ", "))
 			}
 			if left := uncommittedRecords(ctx, p.Root); len(left) > 0 {
 				fmt.Fprintln(out, "\nRecords left uncommitted (not in the paths you named):")
@@ -287,10 +310,14 @@ func ignoreRule(ctx context.Context, root, path string) string {
 // logCommitArgs splits log commit's arguments into the log reference, which is optional and names no file outside
 // .mem/, and the .mem/ records to commit with the log. Code is committed with the work, never with a log.
 func logCommitArgs(root string, args []string) (ref string, paths []string, err error) {
-	for _, arg := range args {
+	for i, arg := range args {
 		rel := path.Clean(filepath.ToSlash(arg))
 		_, statErr := os.Stat(filepath.Join(root, arg))
+		name, isLog := logName(rel)
 		switch {
+		case i == 0 && isLog:
+			// The log named by its path, as it is printed, rather than by its name.
+			ref = name
 		case strings.HasPrefix(rel, ".mem/"):
 			paths = append(paths, rel)
 		case ref == "" && len(paths) == 0 && !strings.Contains(rel, "/") && statErr != nil:
@@ -300,6 +327,15 @@ func logCommitArgs(root string, args []string) (ref string, paths []string, err 
 		}
 	}
 	return ref, paths, nil
+}
+
+// logName returns the name of the log a .mem/logs/<name>.md path points at.
+func logName(rel string) (string, bool) {
+	name, ok := strings.CutPrefix(rel, ".mem/logs/")
+	if !ok || strings.Contains(name, "/") {
+		return "", false
+	}
+	return strings.CutSuffix(name, ".md")
 }
 
 // uncommittedRecords lists changed and untracked files under .mem/, ignoring .DS_Store.

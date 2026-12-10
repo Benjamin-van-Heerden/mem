@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/checkpoint"
@@ -136,14 +138,31 @@ func (a *app) taskComplete() *cobra.Command {
 			if t.Closed() {
 				return fmt.Errorf("task %s is already %s", t.Slug, t.Meta.Status)
 			}
+			if err := openForTasks(s, true); err != nil {
+				return err
+			}
 			// A single-branch project has no promotion to run its checks, so finished work is checked here.
 			if p.Config.Git.SingleBranch {
 				if err := runChecks(cmd.Context(), cmd.OutOrStdout(), p, "run `mem task complete "+t.Slug+"` again with the same notes and paths"); err != nil {
 					return err
 				}
 			}
+			record, err := os.ReadFile(t.Path)
+			if err != nil {
+				return err
+			}
 			if t, err = work.CompleteTask(t, args[1]); err != nil {
 				return err
+			}
+			var committed bytes.Buffer
+			nudges, err := commitTask(cmd.Context(), &committed, p, s, t, args[1], args[2:])
+			if err != nil {
+				// The record goes back to what it was, so the task stays open and the command can be run again.
+				if restoreErr := os.WriteFile(t.Path, record, 0o644); restoreErr != nil {
+					return fmt.Errorf("the task's work could not be committed (%v), and its record could not be put back (%v): tell the user", err, restoreErr)
+				}
+				git.Run(cmd.Context(), p.Root, "reset", "--quiet", "--", p.Rel(t.Path))
+				return fmt.Errorf("the task's work could not be committed, so the task stays open: %v.\nCheck the paths, which are relative to the repository root, and run the command again", err)
 			}
 			tasks, err := work.Tasks(s)
 			if err != nil {
@@ -153,7 +172,7 @@ func (a *app) taskComplete() *cobra.Command {
 			out := cmd.OutOrStdout()
 			output.Section(out, "✅ TASK COMPLETED")
 			fmt.Fprintf(out, "Task: %s (%s)\nSpec: %s — %s tasks done\n", t.Meta.Title, t.Slug, s.Slug, progress(tasks))
-			nudges := commitTask(cmd.Context(), out, p, s, t, args[1], args[2:])
+			out.Write(committed.Bytes())
 			return a.afterTask(cmd, p, s, pending, nudges)
 		},
 	}
@@ -183,6 +202,9 @@ func (a *app) taskDrop() *cobra.Command {
 			}
 			if t.Closed() {
 				return fmt.Errorf("task %s is already %s", t.Slug, t.Meta.Status)
+			}
+			if err := openForTasks(s, false); err != nil {
+				return err
 			}
 			if strings.TrimSpace(args[1]) == "" {
 				return errors.New("give the reason the task will not be done")
@@ -239,16 +261,16 @@ func (a *app) afterTask(cmd *cobra.Command, p project.Project, s work.Spec, pend
 // changed in the working tree, ignored files excepted. Paths keep another session's changes in the same checkout
 // out of the commit; what they leave uncommitted is listed so the agent can add files it forgot. The Mem-Task
 // trailer marks the commit as a checkpoint for the work-log count.
-func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Spec, t work.Task, notes string, paths []string) []string {
+func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Spec, t work.Task, notes string, paths []string) ([]string, error) {
 	message := fmt.Sprintf("%s\n\n%s\n\n%s %s/%s", t.Meta.Title, strings.TrimSpace(notes), checkpoint.TaskTrailer, s.Slug, t.Slug)
 	if len(paths) == 0 {
 		if err := git.CommitAll(ctx, p.Root, message); err != nil {
-			return []string{fmt.Sprintf("Could not commit the task's work (%v). Tell the user, and commit it by hand with the task record.", err)}
+			return nil, err
 		}
 		fmt.Fprintln(out, "Committed: "+t.Meta.Title+" (every change in the working tree, with the task record)")
 	} else {
 		if err := git.Commit(ctx, p.Root, message, append(paths, p.Rel(t.Path))...); err != nil {
-			return []string{fmt.Sprintf("Could not commit the task's work (%v). Check the paths, which are relative to the repository root, and commit the work by hand with the task record (%s).", err, p.Rel(t.Path))}
+			return nil, err
 		}
 		fmt.Fprintln(out, "Committed: "+t.Meta.Title+" (the paths you named, with the task record)")
 	}
@@ -256,9 +278,21 @@ func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Sp
 		fmt.Fprintln(out, notice)
 	}
 	if len(paths) == 0 {
-		return nil
+		return nil, nil
 	}
-	return leftovers(ctx, out, p, t)
+	return leftovers(ctx, out, p, t), nil
+}
+
+// openForTasks refuses to close a task of a spec that is archived, and to complete one of a draft: a draft's spec
+// file is not committed yet, so its completed task would reach teammates without the spec it belongs to.
+func openForTasks(s work.Spec, completing bool) error {
+	switch {
+	case s.Archived():
+		return fmt.Errorf("spec %s is %s and archived, so its tasks are closed with it", s.Slug, s.Meta.Status)
+	case completing && s.Meta.Status == work.SpecDraft:
+		return fmt.Errorf("spec %s is still a draft: start it with `mem spec start %s` before completing its tasks", s.Slug, s.Slug)
+	}
+	return nil
 }
 
 // leftovers lists the changes a path-limited task commit left in the working tree, new files first because a

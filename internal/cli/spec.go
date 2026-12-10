@@ -196,6 +196,9 @@ func (a *app) specComplete() *cobra.Command {
 			if s.Archived() {
 				return fmt.Errorf("spec %s is already %s", s.Slug, s.Meta.Status)
 			}
+			if s.Meta.Status == work.SpecDraft {
+				return fmt.Errorf("spec %s is still a draft, so there is nothing to complete: start it with `mem spec start %s`, or abandon it with `mem spec abandon %s --reason \"<why>\"`", s.Slug, s.Slug, s.Slug)
+			}
 			tasks, err := work.Tasks(s)
 			if err != nil {
 				return err

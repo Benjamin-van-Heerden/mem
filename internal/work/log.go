@@ -159,7 +159,7 @@ func Logs(p project.Project) ([]Log, error) {
 		}
 		logs = append(logs, l)
 	}
-	sort.Slice(logs, func(i, j int) bool { return logs[i].Meta.Created > logs[j].Meta.Created })
+	sort.Slice(logs, func(i, j int) bool { return earlier(logs[j].Meta.Created, logs[i].Meta.Created) })
 	return logs, nil
 }
 

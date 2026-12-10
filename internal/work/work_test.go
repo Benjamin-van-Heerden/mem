@@ -9,7 +9,7 @@ import (
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 )
 
-func TestResolveBySlugTitleAndPrefix(t *testing.T) {
+func TestResolveBySlugOrTitleButNotByTheStartOfASlug(t *testing.T) {
 	p := project.Project{Root: t.TempDir()}
 	for _, title := range []string{"Add login", "Add login page", "Fix footer"} {
 		if _, err := NewTodo(p, title, "", ""); err != nil {
@@ -19,7 +19,6 @@ func TestResolveBySlugTitleAndPrefix(t *testing.T) {
 	cases := map[string]string{
 		"add_login":      "add_login",
 		"ADD LOGIN PAGE": "add_login_page",
-		"fix":            "fix_footer",
 	}
 	for ref, want := range cases {
 		got, err := FindTodo(p, ref)
@@ -27,8 +26,15 @@ func TestResolveBySlugTitleAndPrefix(t *testing.T) {
 			t.Errorf("FindTodo(%q) = %q, %v; want %q", ref, got.Slug, err, want)
 		}
 	}
-	if _, err := FindTodo(p, "add"); err == nil || !strings.Contains(err.Error(), "add_login_page") {
-		t.Errorf("ambiguous prefix error = %v", err)
+	// The start of a slug is offered, never acted on: after `add_login` is deleted, a repeated delete must not reach
+	// `add_login_page`.
+	for _, ref := range []string{"add", "fix", "", " "} {
+		if got, err := FindTodo(p, ref); err == nil {
+			t.Errorf("FindTodo(%q) = %q; want an error", ref, got.Slug)
+		}
+	}
+	if _, err := FindTodo(p, "add"); err == nil || !strings.Contains(err.Error(), "Did you mean add_login, add_login_page?") {
+		t.Errorf("the error for the start of a slug = %v", err)
 	}
 }
 

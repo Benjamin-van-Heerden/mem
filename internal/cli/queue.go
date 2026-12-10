@@ -173,7 +173,7 @@ func queueSteps(q queue, folder bool) []string {
 		steps = append(steps, fmt.Sprintf("Tell the user that %s look finished and that whoever they are assigned to should complete them.", specNames(q.finishedByOthers)))
 	}
 	if len(q.stalled) > 0 {
-		steps = append(steps, "Put each stalled spec under 🧹 QUEUE to the user with its next task, and record what they decide: do the task now; it is already done (`mem task complete <task> \"<what the user confirmed>\" --spec <spec>`); it will not be done (`mem task drop <task> \"<reason>\" --spec <spec>`); or abandon the spec (`mem spec abandon <spec> --reason \"<why>\"`).")
+		steps = append(steps, "Put each stalled spec under 🧹 QUEUE to the user with its next task, and record what they decide: do the task now; it is already done (`mem task complete <task> \"<what the user confirmed>\" .mem/specs/<spec> --spec <spec>`, where naming the spec's own folder keeps everything else in the working tree out of the commit); it will not be done (`mem task drop <task> \"<reason>\" --spec <spec>`); or abandon the spec (`mem spec abandon <spec> --reason \"<why>\"`).")
 	}
 	if len(q.drafts) > 0 {
 		steps = append(steps, "Ask the user about each draft under 🧹 QUEUE: start it (`mem spec start <spec>`) or abandon it (`mem spec abandon <spec> --reason \"<why>\"`).")

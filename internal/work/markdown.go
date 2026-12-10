@@ -57,15 +57,30 @@ func now() string {
 	return time.Now().Format(time.RFC3339)
 }
 
+// earlier reports whether timestamp a is before b. Timestamps are compared as instants: as text, 12:39+02:00 would
+// sort after 10:40Z, which is a minute later. One that does not parse falls back to text order.
+func earlier(a, b string) bool {
+	ta, errA := time.Parse(time.RFC3339, a)
+	tb, errB := time.Parse(time.RFC3339, b)
+	if errA != nil || errB != nil {
+		return a < b
+	}
+	return ta.Before(tb)
+}
+
 type named interface {
 	slug() string
 	title() string
 }
 
-// resolve finds an item by exact slug, then case-insensitive title, then unique slug prefix.
+// resolve finds an item by exact slug, then case-insensitive title. A slug that only starts with the reference is
+// offered in the error and never acted on: `update_docs` must not reach `update_docs_2` once the first is gone.
 func resolve[T named](kind, ref string, items []T) (T, error) {
 	var zero T
 	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return zero, fmt.Errorf("name the %s by its slug or title; run `mem %s list` to see what exists", kind, kind)
+	}
 	for _, item := range items {
 		if item.slug() == ref {
 			return item, nil
@@ -77,24 +92,29 @@ func resolve[T named](kind, ref string, items []T) (T, error) {
 			matches = append(matches, item)
 		}
 	}
-	if len(matches) == 0 {
-		for _, item := range items {
-			if strings.HasPrefix(item.slug(), ref) {
-				matches = append(matches, item)
-			}
+	slugs := func(found []T) string {
+		names := make([]string, len(found))
+		for i, m := range found {
+			names[i] = m.slug()
 		}
+		return strings.Join(names, ", ")
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
 	case 0:
+		var near []T
+		for _, item := range items {
+			if strings.HasPrefix(item.slug(), ref) {
+				near = append(near, item)
+			}
+		}
+		if len(near) > 0 {
+			return zero, fmt.Errorf("no %s is named %q. Did you mean %s? Use the full slug", kind, ref, slugs(near))
+		}
 		return zero, fmt.Errorf("no %s matches %q; run `mem %s list` to see what exists", kind, ref, kind)
 	}
-	slugs := make([]string, len(matches))
-	for i, m := range matches {
-		slugs[i] = m.slug()
-	}
-	return zero, fmt.Errorf("%q matches several %ss: %s; use the full slug", ref, kind, strings.Join(slugs, ", "))
+	return zero, fmt.Errorf("%q matches several %ss: %s; use the full slug", ref, kind, slugs(matches))
 }
 
 // maxSlugWords caps record slugs so they stay easy to type; the full title still resolves.

@@ -133,6 +133,16 @@ func present(ctx context.Context, root, path string) bool {
 	return err == nil && tracked != ""
 }
 
+// Known reports whether a path holds anything Git could commit: it exists in the working tree or the index, or it is
+// in HEAD, so its removal can be recorded. A path that is none of these makes git commit fail.
+func Known(ctx context.Context, root, path string) bool {
+	if present(ctx, root, path) {
+		return true
+	}
+	committed, err := Run(ctx, root, "ls-tree", "--name-only", "HEAD", "--", path)
+	return err == nil && committed != ""
+}
+
 // CommitAll commits every change in the working tree, new files included and ignored files excepted.
 func CommitAll(ctx context.Context, root, message string) error {
 	if _, err := Run(ctx, root, "add", "--all"); err != nil {
