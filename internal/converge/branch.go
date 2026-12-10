@@ -22,6 +22,12 @@ func feature(r Report) bool {
 func followDevelopment(ctx context.Context, p project.Project, r Report) Report {
 	r.devHandled = true
 	behind := r.DevBehind
+	if r.Upstream != "" && r.Behind > 0 {
+		// The branch still lacks commits of its own remote copy, pushed from another machine and not brought in
+		// (a conflict, or a file in the way), which the nudge above reports. Rebasing and force-pushing now would
+		// delete them from the remote: the lease only proves nobody pushed since the fetch.
+		return r
+	}
 	if r.Dirty {
 		r.Nudges = append(r.Nudges, fmt.Sprintf("%s is %d commit(s) behind %s, and uncommitted changes prevent rebasing it. Commit the work in progress, then run `mem sync` to bring %s in.", r.Branch, behind, r.Development, r.Dev))
 		return r

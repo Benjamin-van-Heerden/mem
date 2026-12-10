@@ -283,3 +283,37 @@ func TestSyncGivesTheFastForwardMergeForAFeatureBranchContainingDevelopment(t *t
 		t.Fatalf("report = %+v", r)
 	}
 }
+
+func TestSyncDoesNotForcePushOverCommitsOfTheBranchItCouldNotBringIn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other, p := clones(t)
+	featureBranch(t, p.Root)
+	run(t, p.Root, "push", "--quiet", "-u", "origin", "feature")
+
+	// The same person's laptop pushes two commits to the branch; the desktop has an unpushed one on the same line.
+	laptop := filepath.Join(filepath.Dir(p.Root), "laptop")
+	run(t, filepath.Dir(p.Root), "clone", "--quiet", "-b", "feature", filepath.Join(filepath.Dir(p.Root), "remote.git"), laptop)
+	identify(t, laptop)
+	pushChange(t, laptop, "feature.txt", "laptop\n")
+	pushChange(t, laptop, "laptop.txt", "laptop\n")
+	write(t, p.Root, "feature.txt", "desktop\n")
+	run(t, p.Root, "commit", "--quiet", "-am", "desktop work")
+	pushChange(t, other, "theirs.txt", "theirs\n")
+
+	published := run(t, laptop, "rev-parse", "HEAD")
+	r := Sync(ctx, p)
+	if !nudged(r, "Rebasing hit conflicts") || strings.Contains(strings.Join(r.Done, "\n"), "Pushed the rebased") {
+		t.Fatalf("report = %+v", r)
+	}
+	if now := run(t, p.Root, "ls-remote", "origin", "refs/heads/feature"); !strings.HasPrefix(now, published) {
+		t.Fatalf("origin/feature lost the laptop's commits: %s, was %s", now, published)
+	}
+
+	// A rebase left in progress is named as such, and nothing moves meanwhile.
+	runErr(p.Root, "rebase", "origin/feature")
+	r = Sync(ctx, p)
+	if !nudged(r, "A rebase is in progress") || nudged(r, "HEAD is detached") || len(r.Done) > 0 {
+		t.Fatalf("report during a rebase = %+v", r)
+	}
+}

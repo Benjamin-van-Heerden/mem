@@ -18,7 +18,7 @@ func baseLine(ctx context.Context, p project.Project, branch string) (string, in
 		return "", 0
 	}
 	ref := g.Remote + "/" + g.Base
-	rule := fmt.Sprintf("Released commits come in only when the user asks, by a merge commit: `git fetch %s && git merge --no-ff %s`, then `git push`. Never rebase %s, never force-push it, and never merge unreleased work into it.", g.Remote, ref, g.Development)
+	rule := fmt.Sprintf("Released commits come in only when the user asks, by a merge commit: `git fetch %s && git merge --no-ff %s`, then `mem sync`. Never rebase %s, never force-push it, and never merge unreleased work into it.", g.Remote, ref, g.Development)
 	out, err := git.Run(ctx, p.Root, "rev-list", "--count", "HEAD.."+ref)
 	if err != nil {
 		return fmt.Sprintf("Base: %s is built on released code from %s (%s is not in this checkout yet). %s", g.Development, g.Base, ref, rule), 0

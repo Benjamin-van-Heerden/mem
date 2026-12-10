@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,8 @@ type Report struct {
 	Before, After string
 	// MainCheckout is the main working tree when this checkout is a linked worktree.
 	MainCheckout string
+	// InProgress names a Git operation that was started and not finished ("rebase", "merge", "cherry-pick").
+	InProgress string
 	// devHandled records that followDevelopment already acted on or reported the branch's drift from development.
 	devHandled bool
 }
@@ -83,6 +86,11 @@ func Sync(ctx context.Context, p project.Project) Report {
 	r.Before, r.After = before, upstreamRevision(ctx, p)
 	// A rewritten upstream can leave the branch only ahead, holding commits the rewrite dropped; catching up then
 	// keeps a later push from restoring them.
+	if r.InProgress != "" {
+		// Nothing moves while a rebase or merge is under way.
+		r.Nudges = append(r.Nudges, standingNudges(r, "")...)
+		return r
+	}
 	if r.Branch != "" && r.Upstream != "" && (r.Behind > 0 || rewritten(ctx, p.Root, r)) {
 		r = update(ctx, p, r)
 	}
@@ -91,6 +99,20 @@ func Sync(ctx context.Context, p project.Project) Report {
 	}
 	r.Nudges = append(r.Nudges, standingNudges(r, "")...)
 	return r
+}
+
+// inProgress names the Git operation the checkout is in the middle of, or "".
+func inProgress(ctx context.Context, root string) string {
+	for _, state := range []struct{ file, name string }{{"rebase-merge", "rebase"}, {"rebase-apply", "rebase"}, {"MERGE_HEAD", "merge"}, {"CHERRY_PICK_HEAD", "cherry-pick"}} {
+		path, err := git.Run(ctx, root, "rev-parse", "--path-format=absolute", "--git-path", state.file)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(path); err == nil {
+			return state.name
+		}
+	}
+	return ""
 }
 
 // Local inspects cached refs without fetching or changing anything.
@@ -113,7 +135,7 @@ func update(ctx context.Context, p project.Project, r Report) Report {
 		r.Nudges = append(r.Nudges, fmt.Sprintf("%s has diverged from %s (%d local, %d incoming commit(s)) and uncommitted changes prevent rebasing. Tell the user; commit the work in progress, then run `mem sync`.", r.Branch, r.Upstream, ahead, behind))
 		return r
 	case hasMerges(ctx, p.Root, r.Upstream+"..HEAD"):
-		r.Nudges = append(r.Nudges, fmt.Sprintf("%s has diverged from %s (%d local, %d incoming commit(s)), and the local commits include a merge that rebasing would flatten into copies, so mem left them unchanged. Tell the user; bring the incoming commits in with a merge (`git merge --no-ff %s`), then push with `git push`.", r.Branch, r.Upstream, ahead, behind, r.Upstream))
+		r.Nudges = append(r.Nudges, fmt.Sprintf("%s has diverged from %s (%d local, %d incoming commit(s)), and the local commits include a merge that rebasing would flatten into copies, so mem left them unchanged. Tell the user; bring the incoming commits in with a merge (`git merge --no-ff %s`), then push with `mem sync`.", r.Branch, r.Upstream, ahead, behind, r.Upstream))
 		return r
 	default:
 		args := []string{"rebase", "--quiet", r.Upstream}
@@ -138,6 +160,13 @@ func standingNudges(r Report, behindAction string) []string {
 	dev := r.Dev
 	if n := len(r.Uncommitted.Changes); n > largeFiles || r.Uncommitted.Lines > largeLines {
 		nudges = append(nudges, fmt.Sprintf("Uncommitted changes span %d code file(s) and %d line(s). Commit the finished, coherent parts before continuing, so each commit stays reviewable.", n, r.Uncommitted.Lines))
+	}
+	switch {
+	case r.InProgress == "rebase":
+		// A rebase detaches HEAD until it ends, and switching branches now would strand it.
+		return append(nudges, "A rebase is in progress. Finish it before anything else: fix the conflicts, `git add` the files and `git rebase --continue`, or give it up with `git rebase --abort`. Then run `mem sync`.")
+	case r.InProgress != "":
+		nudges = append(nudges, fmt.Sprintf("A %s is in progress. Finish it before anything else: fix the conflicts and commit, or give it up with `git %s --abort`. Then run `mem sync`.", r.InProgress, r.InProgress))
 	}
 	switch {
 	case r.Branch == "":
@@ -215,7 +244,7 @@ func Push(ctx context.Context, p project.Project, r Report) Report {
 				return caught
 			}
 		}
-		nudges = append(nudges, fmt.Sprintf("Pushing %s failed (%v). Tell the user; teammates will not see these commits until `git push` succeeds.", r.Branch, err))
+		nudges = append(nudges, fmt.Sprintf("Pushing %s failed (%v). Tell the user; teammates will not see these commits until a `mem sync` pushes them.", r.Branch, err))
 		break
 	}
 	r.Nudges = nudges
@@ -242,7 +271,7 @@ func Unpushed(r Report) string {
 	if r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d local commit(s) on %s are not pushed to %s. Tell the user, and push them at the next sensible point (`git push`) so everyone works on the same code.", r.Ahead, r.Branch, r.Upstream)
+	return fmt.Sprintf("%d local commit(s) on %s are not pushed to %s. Tell the user, and push them at the next sensible point (`mem sync`) so everyone works on the same code.", r.Ahead, r.Branch, r.Upstream)
 }
 
 // Worktree is the nudge for working in a linked worktree, or "" in the main checkout.
@@ -276,6 +305,7 @@ func inspect(ctx context.Context, p project.Project) Report {
 	_, err := git.Run(ctx, p.Root, "remote", "get-url", remote)
 	r.HasRemote = err == nil
 	r.MainCheckout = git.MainCheckout(ctx, p.Root)
+	r.InProgress = inProgress(ctx, p.Root)
 	if r.Branch == "" {
 		return r
 	}

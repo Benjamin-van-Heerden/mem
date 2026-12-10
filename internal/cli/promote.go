@@ -211,7 +211,7 @@ func divergedError(p project.Project, pl release.Plan) error {
 	for _, c := range pl.Diverged {
 		list = append(list, fmt.Sprintf("  %s  %s  (%s)", c.Hash, c.Subject, c.Author))
 	}
-	steps := fmt.Sprintf("`git switch %s`, `mem sync`, `git merge --no-ff --no-edit %s/%s`, `git push`, then `mem promote staging`", g.Development, g.Remote, pl.Branch)
+	steps := fmt.Sprintf("`git switch %s`, `mem sync`, `git merge --no-ff --no-edit %s/%s`, `mem sync`, then `mem promote staging`", g.Development, g.Remote, pl.Branch)
 	if pl.Stage == "production" {
 		steps += " and `mem promote production`"
 	}
