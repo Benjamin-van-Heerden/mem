@@ -93,14 +93,14 @@ func serverSteps(visible []servers.Server) []string {
 	return steps
 }
 
-// promotionSteps are the instruction lines after a release. A release needs no dev servers, so the ones that are
-// clearly safe to stop, this session's and detached ones nothing is connected to, are stopped without asking; the
-// rest may be in use elsewhere and go to the user.
+// promotionSteps are the instruction lines after a release. A release needs no dev servers, so the ones this
+// session started are stopped without asking. Every other one goes to the user: a detached listener with nothing
+// connected may still be an SSH tunnel or a local database that somebody set up on purpose.
 func promotionSteps(visible []servers.Server) []string {
 	var safe, pids, rest []string
 	for _, s := range visible {
 		name := fmt.Sprintf("%s (pid %d)", s.Command, s.PID)
-		if s.Owner == servers.OwnerThisSession || (s.Owner == servers.OwnerDetached && s.Incoming == 0) {
+		if s.Owner == servers.OwnerThisSession {
 			safe = append(safe, name)
 			pids = append(pids, strconv.Itoa(s.PID))
 		} else {
@@ -112,7 +112,7 @@ func promotionSteps(visible []servers.Server) []string {
 		steps = append(steps, fmt.Sprintf("A release needs no dev servers: stop %s now, without asking, with `mem servers stop %s`, and tell the user what it reports stopping.", strings.Join(safe, ", "), strings.Join(pids, " ")))
 	}
 	if len(rest) > 0 {
-		steps = append(steps, fmt.Sprintf("Name the other servers under 🖥️ DEV SERVERS to the user (%s): they are in use or belong to another agent session. Stop one only if the user wants it stopped, with `mem servers stop <pid>`.", strings.Join(rest, ", ")))
+		steps = append(steps, fmt.Sprintf("Name the other servers under 🖥️ DEV SERVERS to the user (%s): this session did not start them, so they may be in use or belong to another agent session. Stop one only if the user wants it stopped, with `mem servers stop <pid>`.", strings.Join(rest, ", ")))
 	}
 	return steps
 }

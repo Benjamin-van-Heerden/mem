@@ -317,3 +317,40 @@ func TestSyncDoesNotForcePushOverCommitsOfTheBranchItCouldNotBringIn(t *testing.
 		t.Fatalf("report during a rebase = %+v", r)
 	}
 }
+
+func TestSyncNeitherRebasesNorPushesABranchCutFromAReleaseBranch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	other, p := clones(t)
+	p.Config.Git.Staging, p.Config.Git.Production = "test", "main"
+	run(t, other, "push", "--quiet", "origin", "dev:main")
+	run(t, p.Root, "fetch", "--quiet")
+	released := run(t, p.Root, "rev-parse", "origin/main")
+	pushChange(t, other, "unreleased.txt", "unreleased\n")
+
+	fix := func(branch, start string) Report {
+		t.Helper()
+		run(t, p.Root, "switch", "--quiet", "-c", branch, start)
+		write(t, p.Root, branch+".txt", "fix\n")
+		run(t, p.Root, "add", ".")
+		run(t, p.Root, "commit", "--quiet", "-m", "fix on "+branch)
+		r := Push(ctx, p, Sync(ctx, p))
+		if len(r.Done) > 0 || !nudged(r, "which was cut from "+start+" rather than from dev") || nudged(r, "drifting") || nudged(r, "not pushed") {
+			t.Fatalf("%s: report = %+v", branch, r)
+		}
+		if _, err := runErr(p.Root, "merge-base", "--is-ancestor", "origin/dev", "HEAD"); err == nil {
+			t.Fatalf("%s was rebased onto unreleased development", branch)
+		}
+		return r
+	}
+	// Cut from the remote branch, it tracks production: nothing may be pushed there.
+	if r := fix("hotfix", "origin/main"); !nudged(r, "git push -u origin hotfix") {
+		t.Fatalf("report = %+v", r)
+	}
+	if now := run(t, p.Root, "ls-remote", "origin", "refs/heads/main"); !strings.HasPrefix(now, released) {
+		t.Fatalf("production moved: %s", now)
+	}
+	// Cut from a local copy of production, it tracks nothing, and Git still records where it started.
+	run(t, p.Root, "branch", "--quiet", "--no-track", "main", "origin/main")
+	fix("hotfix2", "main")
+}

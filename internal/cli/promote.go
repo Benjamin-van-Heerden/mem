@@ -81,8 +81,14 @@ func (a *app) promoteCommand() *cobra.Command {
 
 			if stage == "staging" {
 				retry := "mem promote staging"
+				dev := p.Config.Git.Development
+				fix := fmt.Sprintf("Switch to %s (`git switch %s`) and run `mem sync`, which brings the checkout to %s/%s, then run `%s` again", dev, dev, remote, dev, retry)
 				if to != "" {
 					retry += " --to " + to
+					fix = fmt.Sprintf("Check that commit out (`git switch --detach %s`), run `%s` again, then return with `git switch %s`", to, retry, dev)
+				}
+				if err := checksCover(ctx, p, pl.To, fix); err != nil {
+					return err
 				}
 				if err := runChecks(ctx, out, p, "run `"+retry+"` again"); err != nil {
 					return err

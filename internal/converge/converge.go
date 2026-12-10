@@ -59,6 +59,8 @@ type Report struct {
 	Before, After string
 	// MainCheckout is the main working tree when this checkout is a linked worktree.
 	MainCheckout string
+	// From is the staging, production or base branch this branch was cut from (startedFrom), or "".
+	From string
 	// InProgress names a Git operation that was started and not finished ("rebase", "merge", "cherry-pick").
 	InProgress string
 	// devHandled records that followDevelopment already acted on or reported the branch's drift from development.
@@ -194,6 +196,13 @@ func standingNudges(r Report, behindAction string) []string {
 	if r.Base {
 		return append(nudges, fmt.Sprintf("You are on %s, the base branch, which only takes in released code and is never committed to. Tell the user, and switch to %s (`git switch %s`) before making changes.", r.Branch, dev, dev))
 	}
+	if r.From != "" {
+		line := fmt.Sprintf("You are on %s, which was cut from %s rather than from %s, so mem leaves it as it is and does not rebase it onto %s.", r.Branch, r.From, dev, dev)
+		if tracksRelease(r) {
+			line += fmt.Sprintf(" It tracks %s, which mem never pushes to, so mem does not push it either: give it a remote branch of its own with `git push -u %s %s`.", r.From, r.Remote, r.Branch)
+		}
+		return append(nudges, line+fmt.Sprintf(" Tell the user; its work reaches the shared codebase only once it is merged into %s.", dev))
+	}
 	if r.Branch != dev && r.Landed {
 		nudges = append(nudges, landedNudge(r))
 	} else if r.Branch != dev && r.DevBehind > 0 && !r.devHandled {
@@ -213,7 +222,7 @@ func standingNudges(r Report, behindAction string) []string {
 // times at most. Staging and production only move through promotion, and a single-branch project's base only takes
 // in released code, so guarded branches are never pushed.
 func Push(ctx context.Context, p project.Project, r Report) Report {
-	if !r.Fetched || r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || r.Guarded {
+	if !r.Fetched || r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || r.Guarded || tracksRelease(r) {
 		return r
 	}
 	stale := Unpushed(r)
@@ -268,7 +277,7 @@ func catchUp(ctx context.Context, p project.Project, r Report) (Report, bool) {
 // Unpushed describes local commits that are not on the upstream yet. Checks that
 // do not fetch leave it out: `mem sync` and record completion push after a fetch.
 func Unpushed(r Report) string {
-	if r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 {
+	if r.Upstream == "" || r.Ahead == 0 || r.Behind > 0 || tracksRelease(r) {
 		return ""
 	}
 	return fmt.Sprintf("%d local commit(s) on %s are not pushed to %s. Tell the user, and push them at the next sensible point (`mem sync`) so everyone works on the same code.", r.Ahead, r.Branch, r.Upstream)
@@ -308,6 +317,9 @@ func inspect(ctx context.Context, p project.Project) Report {
 	r.InProgress = inProgress(ctx, p.Root)
 	if r.Branch == "" {
 		return r
+	}
+	if r.Branch != dev && !r.Guarded && !r.Base {
+		r.From = startedFrom(ctx, p, r.Branch)
 	}
 	r.Upstream = upstream(ctx, p, r.Branch)
 	if r.Upstream != "" {

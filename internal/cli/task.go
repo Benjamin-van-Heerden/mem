@@ -117,10 +117,11 @@ func (a *app) taskList() *cobra.Command {
 
 func (a *app) taskComplete() *cobra.Command {
 	var specRef string
+	var all bool
 	cmd := &cobra.Command{
 		Use:   "complete <task> <notes> [<path>...]",
 		Short: "Mark a task completed, commit the work with it, sync and push",
-		Long:  "Marks the task completed with notes on what was done and how it was verified, then commits the task's work together with the task record: the task title is the commit subject, the notes its body. Paths, relative to the repository root, limit the commit to them and list the changes left uncommitted; without paths every change in the working tree (ignored files excepted) is committed. The branch is then brought up to date with its upstream and pushed, as `mem sync` does. In a single-branch project the project's checks ([checks] in .mem/config.toml) run first, and a failure leaves the task open.",
+		Long:  "Marks the task completed with notes on what was done and how it was verified, then commits the task's work together with the task record: the task title is the commit subject, the notes its body. Name the files and directories changed for the task, relative to the repository root: the commit holds them, and the changes left uncommitted are listed. Without paths only the task record is committed, for a task whose work is already committed. `--all` commits every change in the working tree instead (ignored files excepted), which takes another session's changes along when one works in the same checkout. The branch is then brought up to date with its upstream and pushed, as `mem sync` does. In a single-branch project the project's checks ([checks] in .mem/config.toml) run first, and a failure leaves the task open.",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)
@@ -137,6 +138,9 @@ func (a *app) taskComplete() *cobra.Command {
 			}
 			if t.Closed() {
 				return fmt.Errorf("task %s is already %s", t.Slug, t.Meta.Status)
+			}
+			if all && len(args) > 2 {
+				return errors.New("--all commits every change in the working tree, so it takes no paths: name the paths or pass --all, not both")
 			}
 			if err := openForTasks(s, true); err != nil {
 				return err
@@ -155,7 +159,7 @@ func (a *app) taskComplete() *cobra.Command {
 				return err
 			}
 			var committed bytes.Buffer
-			nudges, err := commitTask(cmd.Context(), &committed, p, s, t, args[1], args[2:])
+			nudges, err := commitTask(cmd.Context(), &committed, p, s, t, args[1], args[2:], all)
 			if err != nil {
 				// The record goes back to what it was, so the task stays open and the command can be run again.
 				if restoreErr := os.WriteFile(t.Path, record, 0o644); restoreErr != nil {
@@ -177,6 +181,7 @@ func (a *app) taskComplete() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&specRef, "spec", "", "Spec the task belongs to (defaults to your single active spec)")
+	cmd.Flags().BoolVar(&all, "all", false, "Commit every change in the working tree instead of named paths")
 	return cmd
 }
 
@@ -257,30 +262,36 @@ func (a *app) afterTask(cmd *cobra.Command, p project.Project, s work.Spec, pend
 	return nil
 }
 
-// commitTask commits the task's work together with its record: the given paths, or, without paths, everything
-// changed in the working tree, ignored files excepted. Paths keep another session's changes in the same checkout
-// out of the commit; what they leave uncommitted is listed so the agent can add files it forgot. The Mem-Task
-// trailer marks the commit as a checkpoint for the work-log count.
-func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Spec, t work.Task, notes string, paths []string) ([]string, error) {
+// commitTask commits the task's work together with its record: the given paths; with all, everything changed in
+// the working tree, ignored files excepted; with neither, the record alone. Paths keep another session's changes in
+// the same checkout out of the commit; what is left uncommitted is listed so the agent can add files it forgot. The
+// Mem-Task trailer marks the commit as a checkpoint for the work-log count.
+func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Spec, t work.Task, notes string, paths []string, all bool) ([]string, error) {
 	message := fmt.Sprintf("%s\n\n%s\n\n%s %s/%s", t.Meta.Title, strings.TrimSpace(notes), checkpoint.TaskTrailer, s.Slug, t.Slug)
-	if len(paths) == 0 {
+	var scope string
+	switch {
+	case all:
 		if err := git.CommitAll(ctx, p.Root, message); err != nil {
 			return nil, err
 		}
-		fmt.Fprintln(out, "Committed: "+t.Meta.Title+" (every change in the working tree, with the task record)")
-	} else {
-		if err := git.Commit(ctx, p.Root, message, append(paths, p.Rel(t.Path))...); err != nil {
+		scope = "every change in the working tree, with the task record"
+	default:
+		if err := git.Commit(ctx, p.Root, message, append(paths[:len(paths):len(paths)], p.Rel(t.Path))...); err != nil {
 			return nil, err
 		}
-		fmt.Fprintln(out, "Committed: "+t.Meta.Title+" (the paths you named, with the task record)")
+		scope = "the paths you named, with the task record"
+		if len(paths) == 0 {
+			scope = "the task record alone, since no paths were named"
+		}
 	}
+	fmt.Fprintln(out, "Committed: "+t.Meta.Title+" ("+scope+")")
 	if notice := branchNotice(ctx, p); notice != "" {
 		fmt.Fprintln(out, notice)
 	}
-	if len(paths) == 0 {
+	if all {
 		return nil, nil
 	}
-	return leftovers(ctx, out, p, t), nil
+	return leftovers(ctx, out, p, t, len(paths) > 0), nil
 }
 
 // openForTasks refuses to close a task of a spec that is archived, and to complete one of a draft: a draft's spec
@@ -295,9 +306,9 @@ func openForTasks(s work.Spec, completing bool) error {
 	return nil
 }
 
-// leftovers lists the changes a path-limited task commit left in the working tree, new files first because a
-// forgotten new file is what leaves the pushed commit unable to build.
-func leftovers(ctx context.Context, out io.Writer, p project.Project, t work.Task) []string {
+// leftovers lists the changes a task commit left in the working tree, new files first because a forgotten new file
+// is what leaves the pushed commit unable to build. named says whether the commit was limited to named paths.
+func leftovers(ctx context.Context, out io.Writer, p project.Project, t work.Task, named bool) []string {
 	status, err := git.Run(ctx, p.Root, "status", "--porcelain", "--untracked-files=all")
 	if err != nil || status == "" {
 		return nil
@@ -313,12 +324,19 @@ func leftovers(ctx context.Context, out io.Writer, p project.Project, t work.Tas
 			changed = append(changed, line[3:])
 		}
 	}
-	fmt.Fprintln(out, "\nLeft uncommitted (not in the paths you named):")
+	if !named {
+		fmt.Fprintln(out, "\nLeft uncommitted (no paths were named):")
+	} else {
+		fmt.Fprintln(out, "\nLeft uncommitted (not in the paths you named):")
+	}
 	for _, f := range added {
 		fmt.Fprintln(out, "  new:     "+f)
 	}
 	for _, f := range changed {
 		fmt.Fprintln(out, "  changed: "+f)
+	}
+	if !named {
+		return []string{fmt.Sprintf("Only the task record was committed, and the working tree has uncommitted changes (listed above, new files first). If any are this task's work, commit them now as a follow-up: `git add <path>... && git commit -m \"Add the work of %s\"`; the next `mem sync` pushes it. Next time name the task's paths in `mem task complete`. Leave the others alone: another session may be working in this checkout.", t.Meta.Title)}
 	}
 	return []string{fmt.Sprintf("Changes outside the paths you named were left uncommitted (listed above, new files first). If any belong to this task's work, such as a new file, a generated file or one you forgot, commit them now as a follow-up: `git add <path>... && git commit -m \"Add files missed from %s\"`; the next `mem sync` pushes it. Leave the others alone: another session may be working in this checkout.", t.Meta.Title)}
 }

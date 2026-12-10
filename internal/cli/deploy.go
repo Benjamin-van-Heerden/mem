@@ -39,6 +39,9 @@ func (a *app) deployCommand() *cobra.Command {
 			}
 			out := cmd.OutOrStdout()
 			output.Heading(out, "🚀 DEPLOY: "+p.Config.Name)
+			if err := checksCover(ctx, p, "", ""); err != nil {
+				return err
+			}
 			if err := runChecks(ctx, out, p, "run `mem deploy` again"); err != nil {
 				return err
 			}
@@ -94,6 +97,12 @@ func deployStage(ctx context.Context, out io.Writer, p project.Project, stage st
 		return nil
 	case len(pl.Diverged) > 0:
 		return divergedError(p, pl)
+	}
+	if stage == "staging" {
+		dev := p.Config.Git.Development
+		if err := checksCover(ctx, p, pl.To, fmt.Sprintf("Switch to %s (`git switch %s`) and run `mem sync`, which brings the checkout to %s/%s, then run `mem deploy` again", dev, dev, remote, dev)); err != nil {
+			return err
+		}
 	}
 	notes := ""
 	if pl.Tag != "" {

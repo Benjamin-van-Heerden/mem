@@ -64,3 +64,50 @@ func TestPromotingToStagingRefusesWhenTheChecksFail(t *testing.T) {
 		t.Fatalf("staging moved from %s to %s", before, after)
 	}
 }
+
+func TestPromotionRefusesChecksThatWouldNotTestThePromotedCommit(t *testing.T) {
+	t.Parallel()
+	mine, teammate := sharedProject(t)
+	checksConfig(t, mine, "['git rev-parse HEAD']")
+	staging := func() string { return run(t, mine, "ls-remote", "origin", "refs/heads/test") }
+	before := staging()
+
+	// A teammate's commit is on the remote and not in this checkout: the checks would pass for a commit they never saw.
+	run(t, teammate, "pull", "--quiet")
+	commit(t, teammate, "theirs.go")
+	run(t, teammate, "push", "--quiet")
+	if err := memErr(t, mine, "promote", "staging"); err == nil || !strings.Contains(err.Error(), "not at") || !strings.Contains(err.Error(), "run `mem sync`") {
+		t.Fatalf("promoting from a stale checkout: %v", err)
+	}
+	mem(t, mine, "sync")
+
+	// A file that was never committed can make the checks pass without being part of the release.
+	writeFile(t, mine, "forgotten.go", "package forgotten\n")
+	for _, command := range []string{"promote", "deploy"} {
+		args := []string{command}
+		if command == "promote" {
+			args = append(args, "staging")
+		}
+		if err := memErr(t, mine, args...); err == nil || !strings.Contains(err.Error(), "uncommitted changes (forgotten.go)") {
+			t.Fatalf("%s with an uncommitted file: %v", command, err)
+		}
+	}
+	if staging() != before {
+		t.Fatal("staging moved although the promotion was refused")
+	}
+	os.Remove(filepath.Join(mine, "forgotten.go"))
+
+	// An earlier commit is promoted from a checkout of that commit.
+	earlier := run(t, mine, "rev-parse", "HEAD~1")
+	if err := memErr(t, mine, "promote", "staging", "--to", earlier); err == nil || !strings.Contains(err.Error(), "git switch --detach "+earlier) {
+		t.Fatalf("promoting an earlier commit from the branch tip: %v", err)
+	}
+	run(t, mine, "switch", "--quiet", "--detach", earlier)
+	if out := mem(t, mine, "promote", "staging", "--to", earlier); !strings.Contains(out, "✔ git rev-parse HEAD") || !strings.Contains(out, "✅ PROMOTED") {
+		t.Fatalf("promoting the checked-out commit:\n%s", out)
+	}
+	run(t, mine, "switch", "--quiet", "dev")
+	if out := mem(t, mine, "deploy"); !strings.Contains(out, "✔ git rev-parse HEAD") {
+		t.Fatalf("deploy from a clean, current checkout:\n%s", out)
+	}
+}

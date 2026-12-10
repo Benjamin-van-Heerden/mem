@@ -10,9 +10,39 @@ import (
 )
 
 // feature reports whether r is on a branch that follows development: a named branch other than development, the
-// guarded branches and the base branch, with the remote development branch known.
+// guarded branches and the base branch, that was not cut from one of those, with the remote development branch known.
 func feature(r Report) bool {
-	return r.Branch != "" && r.Branch != r.Dev && !r.Guarded && !r.Base && r.HasRemote
+	return r.Branch != "" && r.Branch != r.Dev && !r.Guarded && !r.Base && r.From == "" && r.HasRemote
+}
+
+// startedFrom names the staging, production or base branch that branch was cut from, or "". Such a branch, a
+// hotfix on production for one, holds released code and must not be rebased onto unreleased development. Commits
+// cannot tell: production is part of development's history, so a branch cut from production looks like one cut
+// from development at the last release. Git records the difference in two places: the upstream the branch was set
+// to track (`git switch -c hotfix origin/main`), and the first line of its reflog (`git switch -c hotfix main`).
+func startedFrom(ctx context.Context, p project.Project, branch string) string {
+	g := p.Config.Git
+	released := func(name string) bool {
+		return name != "" && name != g.Development && (name == g.Staging || name == g.Production || name == g.Base)
+	}
+	tracked, _ := git.Run(ctx, p.Root, "config", "--get", "branch."+branch+".merge")
+	if name := strings.TrimPrefix(tracked, "refs/heads/"); released(name) {
+		return g.Remote + "/" + name
+	}
+	created, _ := git.Run(ctx, p.Root, "reflog", "show", "--format=%gs", "refs/heads/"+branch)
+	if i := strings.LastIndex(created, "\n"); i >= 0 {
+		created = created[i+1:]
+	}
+	if origin, ok := strings.CutPrefix(created, "branch: Created from "); ok && released(strings.TrimPrefix(strings.TrimPrefix(origin, "refs/heads/"), g.Remote+"/")) {
+		return origin
+	}
+	return ""
+}
+
+// tracksRelease reports a branch whose upstream is the staging, production or base branch it was cut from: a push
+// from it would go to a branch mem never pushes to.
+func tracksRelease(r Report) bool {
+	return r.From != "" && r.Upstream == r.From
 }
 
 // followDevelopment rebases a feature branch onto a development branch that has moved on, so the branch never
