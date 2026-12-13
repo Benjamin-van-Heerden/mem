@@ -91,7 +91,7 @@ func readSpecs(dir string) ([]Spec, error) {
 		}
 		s := Spec{Slug: e.Name(), Dir: filepath.Join(dir, e.Name())}
 		if s.Body, err = ReadMarkdown(s.Path(), &s.Meta); err != nil {
-			return nil, err
+			continue // reported by Unreadable
 		}
 		specs = append(specs, s)
 	}

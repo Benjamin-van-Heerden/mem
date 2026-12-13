@@ -136,3 +136,93 @@ func commitAll(t *testing.T, root, message string) {
 	run(t, root, "add", ".")
 	run(t, root, "commit", "--quiet", "-m", message)
 }
+
+func TestWhatACheckpointLeavesUncommittedCountsAgainOnlyOnceItGrows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := repo(t)
+	p := project.Project{Root: root}
+	since := func() Work {
+		t.Helper()
+		w, err := Since(ctx, p, user, email)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+
+	// Another session's files are in the checkout when the log is committed.
+	for i := range 20 {
+		write(t, root, "other/file"+string(rune('a'+i))+".go", lines(10))
+	}
+	write(t, root, ".mem/logs/"+user+"_20261008_120000.md", "log")
+	run(t, root, "add", ".mem")
+	run(t, root, "commit", "--quiet", "-m", "Work log: checkpoint")
+	if w := since(); w.Level() != Due {
+		t.Fatalf("before the checkpoint is marked: %+v", w)
+	}
+	if err := Mark(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if w := since(); w != (Work{}) {
+		t.Fatalf("right after a log, with the files it left uncommitted: %+v", w)
+	}
+
+	// New work and growth of a file that was left count; the rest still does not.
+	write(t, root, "new.go", lines(5))
+	write(t, root, "other/filea.go", lines(40))
+	if w := since(); w.Files != 2 || w.Lines != 35 {
+		t.Fatalf("after new uncommitted work: %+v", w)
+	}
+
+	// Once a left file is committed, changes to it are new work in full.
+	run(t, root, "add", "other/fileb.go")
+	run(t, root, "commit", "--quiet", "-m", "Work")
+	write(t, root, "other/fileb.go", lines(13))
+	if w := since(); w.Commits != 1 || w.Files != 3 || w.Lines != 35+10+3 {
+		t.Fatalf("after committing a left file and changing it again: %+v", w)
+	}
+}
+
+func TestOnlyMemsOwnCompletionCommitsAndTheUsersOwnLogsAreCheckpoints(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := repo(t)
+	p := project.Project{Root: root}
+	write(t, root, "main.go", lines(30))
+	commitAll(t, root, "Work")
+
+	// A commit of the user's own with a completion subject, and the log of a user whose name starts with this one's.
+	write(t, root, "spec.go", lines(10))
+	commitAll(t, root, "Complete spec parser in the importer")
+	write(t, root, ".mem/logs/"+user+"_smith_20261008_120000.md", "log")
+	commitAll(t, root, "Work log: theirs")
+	if w, err := Since(ctx, p, user, email); err != nil || w.Commits != 2 || w.Lines != 40 {
+		t.Fatalf("after commits that only look like checkpoints: %+v, %v", w, err)
+	}
+}
+
+func TestALogCoversTheTaskCommitsOfTheSpecItFollows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	root := repo(t)
+	write(t, root, "old.go", lines(5))
+	commitAll(t, root, "Earlier work")
+	write(t, root, ".mem/logs/"+user+"_20261008_120000.md", "log")
+	commitAll(t, root, "Work log: earlier")
+
+	write(t, root, "lexer.go", lines(40))
+	write(t, root, ".mem/specs/parser/tasks/01_lexer.md", "done")
+	commitAll(t, root, "Lexer\n\nSplit the input; tests pass.\n\n"+TaskTrailer+" parser/lexer")
+	write(t, root, ".mem/specs/archive/parser/spec.md", "completed")
+	commitAll(t, root, "Complete spec parser")
+
+	// The count that asks for a log is reset, and the log mem then asks for still lists the spec's work.
+	if w, err := Since(ctx, project.Project{Root: root}, user, email); err != nil || w != (Work{}) {
+		t.Fatalf("Since after the spec = %+v, %v", w, err)
+	}
+	cov, err := Cover(ctx, root, user, email)
+	if err != nil || len(cov.Commits) != 1 || len(cov.Files) != 1 || cov.Files[0].Path != "lexer.go" || cov.Files[0].Lines != 40 {
+		t.Fatalf("Cover after the spec = %+v, %v", cov, err)
+	}
+}

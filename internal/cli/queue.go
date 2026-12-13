@@ -44,6 +44,19 @@ func (q queue) empty() bool {
 	return len(q.finished)+len(q.finishedByOthers)+len(q.stalled)+len(q.drafts)+len(q.review) == 0
 }
 
+// writeUnreadable names the record files that the listings leave out because they cannot be read.
+func writeUnreadable(out io.Writer, p project.Project) {
+	lines := work.Unreadable(p)
+	if len(lines) == 0 {
+		return
+	}
+	output.Section(out, "⚠️ UNREADABLE RECORDS")
+	for _, line := range lines {
+		fmt.Fprintln(out, "⚠️ "+line)
+	}
+	fmt.Fprintln(out, "These records are left out of every listing until their files are fixed. Tell the user; each file starts with a `---` line, `key: value` lines and a closing `---` line.")
+}
+
 // shownReview is the batch of todos to review at this checkpoint.
 func (q queue) shownReview() []work.Todo {
 	return q.review[:min(len(q.review), reviewBatch)]

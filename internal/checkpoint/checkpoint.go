@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +38,9 @@ const TaskTrailer = "Mem-Task:"
 // completions are the subjects of mem's record-only completion commits: spec completion, and task completion
 // before task commits carried the work and TaskTrailer.
 var completions = []string{"Complete task ", "Complete spec "}
+
+// logStamp is what follows the user's name in a work log's file name.
+var logStamp = regexp.MustCompile(`^\d{8}_\d{6}\.md$`)
 
 type change struct {
 	file  string
@@ -87,17 +92,34 @@ func (c commit) checkpoint(user, email string) bool {
 			return true
 		}
 		for _, prefix := range completions {
-			if strings.HasPrefix(c.subject, prefix) {
+			// A commit of the user's own may carry such a subject too; mem's changes spec records and nothing else.
+			if strings.HasPrefix(c.subject, prefix) && c.only(".mem/specs/") {
 				return true
 			}
 		}
 	}
+	return c.logged(user)
+}
+
+// logged reports whether c carries a work log of the user's, or set up mem in the repository.
+func (c commit) logged(user string) bool {
 	for _, ch := range c.changes {
-		if strings.HasPrefix(ch.file, ".mem/logs/"+user+"_") {
+		// The whole name is matched: ben's count is not reset by a log of ben_smith's.
+		if stamp, ok := strings.CutPrefix(ch.file, ".mem/logs/"+user+"_"); ok && logStamp.MatchString(stamp) {
 			return true
 		}
 	}
-	return false
+	return c.setsUp
+}
+
+// only reports whether c changes files and every one of them is under dir.
+func (c commit) only(dir string) bool {
+	for _, ch := range c.changes {
+		if !strings.HasPrefix(ch.file, dir) {
+			return false
+		}
+	}
+	return len(c.changes) > 0
 }
 
 // history reads up to n non-merge commits on HEAD, newest first, with the files each changed and their line counts.
@@ -169,20 +191,24 @@ func (w Work) Level() Level {
 
 // sinceCheckpoint reads the commits on HEAD back to the user's last checkpoint, newest first, without it.
 func sinceCheckpoint(ctx context.Context, root, user, email string) ([]commit, error) {
+	return since(ctx, root, func(c commit) bool { return c.checkpoint(user, email) })
+}
+
+// since reads the commits on HEAD back to the newest one that stop accepts, newest first, without it.
+func since(ctx context.Context, root string, stop func(commit) bool) ([]commit, error) {
 	commits, err := history(ctx, root, firstWalk)
-	if err == nil && len(commits) == firstWalk && !anyCheckpoint(commits, user, email) {
+	if err == nil && len(commits) == firstWalk && !slices.ContainsFunc(commits, stop) {
 		commits, err = history(ctx, root, maxWalk)
 	}
-	for i, c := range commits {
-		if c.checkpoint(user, email) {
-			return commits[:i], err
-		}
+	if i := slices.IndexFunc(commits, stop); i >= 0 {
+		return commits[:i], err
 	}
 	return commits, err
 }
 
 // Since measures the user's work since their last checkpoint. Teammates' commits do not count, and neither do
-// mem's records; uncommitted changes in the checkout do, whoever made them.
+// mem's records; uncommitted changes in the checkout do, whoever made them, beyond what the checkpoint left
+// uncommitted (Mark).
 func Since(ctx context.Context, p project.Project, user, email string) (Work, error) {
 	commits, err := sinceCheckpoint(ctx, p.Root, user, email)
 	if err != nil {
@@ -207,23 +233,31 @@ func Since(ctx context.Context, p project.Project, user, email string) (Work, er
 		}
 	}
 	if d, err := structure.ChangesSince(ctx, p, "HEAD"); err == nil {
+		left := marked(p, commits)
 		for _, ch := range d.Changes {
-			count(ch.Path, ch.Lines)
+			covered, was := left[ch.Path]
+			if !was {
+				count(ch.Path, ch.Lines)
+			} else if ch.Lines > covered {
+				count(ch.Path, ch.Lines-covered)
+			}
 		}
 	}
 	w.Files = len(files)
 	return w, nil
 }
 
-// Covered is what a work log written now covers: the user's own commits since their last checkpoint, oldest first,
-// and every file outside .mem/ they and the uncommitted changes touched, most changed first.
+// Covered is what a work log written now covers: the user's own commits since their last work log, oldest first,
+// and every file outside .mem/ they and the uncommitted changes touched, most changed first. Completed tasks and
+// specs reset the count that asks for a log but do not end what a log covers: the log written when a spec completes
+// is about that spec's work.
 type Covered struct {
 	Commits []string
 	Files   []structure.Change
 }
 
 func Cover(ctx context.Context, root, user, email string) (Covered, error) {
-	commits, err := sinceCheckpoint(ctx, root, user, email)
+	commits, err := since(ctx, root, func(c commit) bool { return c.logged(user) })
 	if err != nil {
 		return Covered{}, err
 	}
@@ -257,15 +291,6 @@ func Cover(ctx context.Context, root, user, email string) (Covered, error) {
 	}
 	sort.SliceStable(cov.Files, func(i, j int) bool { return cov.Files[i].Lines > cov.Files[j].Lines })
 	return cov, nil
-}
-
-func anyCheckpoint(commits []commit, user, email string) bool {
-	for _, c := range commits {
-		if c.checkpoint(user, email) {
-			return true
-		}
-	}
-	return false
 }
 
 // Summary describes the work in one clause, such as "3 commits, 12 files and 640 lines of work since your last work

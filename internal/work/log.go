@@ -155,7 +155,7 @@ func Logs(p project.Project) ([]Log, error) {
 		}
 		l := Log{Name: name, Path: filepath.Join(logsDir(p), e.Name())}
 		if l.Body, err = ReadMarkdown(l.Path, &l.Meta); err != nil {
-			return nil, err
+			continue // reported by Unreadable
 		}
 		logs = append(logs, l)
 	}

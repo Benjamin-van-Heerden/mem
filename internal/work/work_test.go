@@ -1,6 +1,7 @@
 package work
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -190,5 +191,33 @@ func TestTodosSortByEffectivePriorityAndReviewResetsIt(t *testing.T) {
 	reviewed, _ := FindTodo(p, "old_chore")
 	if label := reviewed.PriorityLabel(time.Now()); label != "medium" || reviewed.DueForReview(time.Now()) {
 		t.Fatalf("a reviewed todo shows %q, due %v", label, reviewed.DueForReview(time.Now()))
+	}
+}
+
+func TestAHandBrokenRecordIsRepairedOrLeftOutWithoutFailingTheListing(t *testing.T) {
+	p := project.Project{Root: t.TempDir()}
+	if _, err := NewTodo(p, "Fix footer", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(p.Path("todos", name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A title edited by hand holds a colon; another file lost its frontmatter.
+	write("login.md", "---\ntitle: Fix: login redirect\npriority: high\ncreated_at: \"2026-12-01T10:00:00+02:00\"\n---\n\nAfter sign-in.\n")
+	write("notes.md", "Just some notes.\n")
+
+	todos, err := Todos(p)
+	if err != nil || len(todos) != 2 {
+		t.Fatalf("Todos = %d, %v; want the two readable ones", len(todos), err)
+	}
+	login, err := FindTodo(p, "login")
+	if err != nil || login.Meta.Title != "Fix: login redirect" || login.Meta.Priority != "high" || login.Body != "After sign-in.\n" {
+		t.Fatalf("the repaired todo = %+v, %v", login, err)
+	}
+	if lines := Unreadable(p); len(lines) != 1 || lines[0] != ".mem/todos/notes.md has no YAML frontmatter" {
+		t.Fatalf("Unreadable = %q", lines)
 	}
 }

@@ -174,3 +174,37 @@ func TestStartingSpecWorkNamesYourFinishedSpecs(t *testing.T) {
 		t.Fatalf("spec new does not name exactly the finished spec:\n%s", out)
 	}
 }
+
+func TestTheWorkLogNudgeClearsAfterALogDespiteFilesLeftUncommitted(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	// Another session's unfinished work sits in the checkout.
+	writeFile(t, mine, "parser.go", strings.Repeat("x\n", 1300))
+	if out := mem(t, mine, "hook", "prompt"); !strings.Contains(out, "A work log is due") {
+		t.Fatalf("prompt hook before the log:\n%s", out)
+	}
+	mem(t, mine, "log", "new")
+	fillLog(t, mine)
+	mem(t, mine, "log", "commit")
+	if out := mem(t, mine, "hook", "prompt"); out != "" {
+		t.Fatalf("the nudge did not clear after the log:\n%s", out)
+	}
+	writeFile(t, mine, "lexer.go", strings.Repeat("x\n", 1300))
+	if out := mem(t, mine, "hook", "prompt"); !strings.Contains(out, "1 file and 1300 lines of work") {
+		t.Fatalf("prompt hook after new work:\n%s", out)
+	}
+}
+
+func TestAnUnreadableTodoIsNamedAndTheOthersStillList(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	mem(t, mine, "todo", "new", "Fix footer", "The footer overlaps.")
+	writeFile(t, mine, ".mem/todos/notes.md", "Just some notes.\n")
+	for _, command := range []string{"onboard", "todo list"} {
+		out := mem(t, mine, strings.Fields(command)...)
+		if !strings.Contains(out, "Fix footer") || !strings.Contains(out, "⚠️ .mem/todos/notes.md has no YAML frontmatter") {
+			t.Fatalf("mem %s:\n%s", command, out)
+		}
+	}
+	mem(t, mine, "todo", "delete", "fix_footer")
+}

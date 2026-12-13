@@ -257,6 +257,7 @@ func (a *app) logCommit() *cobra.Command {
 					warnings = append(warnings, fmt.Sprintf("Could not commit the log and the records you named (%v). Tell the user, and commit them by hand.", err))
 				} else {
 					result = "Committed the log and the records you named: " + message
+					checkpoint.Mark(ctx, p)
 					if notice := branchNotice(ctx, p); notice != "" {
 						result += "\n" + notice
 					}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,9 +35,47 @@ func parseMarkdown(path string, data []byte, meta any) (string, error) {
 		return "", fmt.Errorf("%s has unterminated YAML frontmatter", path)
 	}
 	if err := yaml.Unmarshal([]byte(front), meta); err != nil {
-		return "", fmt.Errorf("%s has invalid frontmatter: %w", path, err)
+		if yaml.Unmarshal([]byte(quoteBrokenValues(front)), meta) != nil {
+			first, _, _ := strings.Cut(err.Error(), "\n")
+			return "", fmt.Errorf("%s has invalid frontmatter: %s", path, first)
+		}
 	}
 	return strings.TrimLeft(body, "\n"), nil
+}
+
+var frontmatterLine = regexp.MustCompile(`^([A-Za-z_]+): +(.+)$`)
+
+// quoteBrokenValues quotes each top-level value that is not valid YAML as written, as when a title edited by hand
+// holds a colon (`title: Fix: login redirect`). mem quotes what it writes, so this only repairs hand edits.
+func quoteBrokenValues(front string) string {
+	lines := strings.Split(front, "\n")
+	for i, line := range lines {
+		m := frontmatterLine.FindStringSubmatch(line)
+		var probe map[string]any
+		if m != nil && yaml.Unmarshal([]byte(line), &probe) != nil {
+			lines[i] = m[1] + ": " + strconv.Quote(strings.TrimSpace(m[2]))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Unreadable lists the record files that cannot be read, such as one whose frontmatter was removed by hand, each
+// with what is wrong. The listings leave such records out rather than fail, so one broken file does not take down
+// every command; a task is the exception, since leaving it out would let its spec complete without it.
+func Unreadable(p project.Project) []string {
+	var files []string
+	for _, pattern := range []string{"todos/*.md", "logs/*.md", "specs/*/spec.md", "specs/archive/*/spec.md"} {
+		matches, _ := filepath.Glob(p.Path(filepath.FromSlash(pattern)))
+		files = append(files, matches...)
+	}
+	var lines []string
+	for _, file := range files {
+		var meta map[string]any
+		if _, err := ReadMarkdown(file, &meta); err != nil {
+			lines = append(lines, strings.Replace(err.Error(), file, p.Rel(file), 1))
+		}
+	}
+	return lines
 }
 
 func WriteMarkdown(path string, meta any, body string) error {

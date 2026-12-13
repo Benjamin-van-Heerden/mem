@@ -291,6 +291,7 @@ func commitTask(ctx context.Context, out io.Writer, p project.Project, s work.Sp
 		}
 	}
 	fmt.Fprintln(out, "Committed: "+t.Meta.Title+" ("+scope+")")
+	checkpoint.Mark(ctx, p)
 	if notice := branchNotice(ctx, p); notice != "" {
 		fmt.Fprintln(out, notice)
 	}

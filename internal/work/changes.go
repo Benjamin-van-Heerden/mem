@@ -34,14 +34,22 @@ func RecordChanges(paths []string, before, after Revision) []string {
 	for _, key := range keys {
 		a, hadA := old[key]
 		b, hasB := current[key]
-		if line := describe(a, hadA, b, hasB, old); line != "" {
+		// A task added to a spec changes no file of the spec itself, so the spec is looked up in the revision.
+		specExisted := func(spec string) bool {
+			if _, changed := old["spec:"+spec]; changed {
+				return true
+			}
+			_, existed := before(".mem/specs/" + spec + "/spec.md")
+			return existed
+		}
+		if line := describe(a, hadA, b, hasB, specExisted); line != "" {
 			lines = append(lines, line)
 		}
 	}
 	return lines
 }
 
-func describe(a record, hadA bool, b record, hasB bool, old map[string]record) string {
+func describe(a record, hadA bool, b record, hasB bool, specExisted func(spec string) bool) string {
 	r := b
 	if !hasB {
 		r = a
@@ -69,9 +77,8 @@ func describe(a record, hadA bool, b record, hasB bool, old map[string]record) s
 			return fmt.Sprintf("Spec abandoned: %s", r.title)
 		}
 	case "task":
-		_, specExisted := old["spec:"+r.spec]
 		switch {
-		case !hadA && hasB && specExisted:
+		case !hadA && hasB && specExisted(r.spec):
 			return fmt.Sprintf("Task added to %s: %s", r.spec, r.title)
 		case hadA && hasB && a.status != b.status && b.status == TaskCompleted:
 			return fmt.Sprintf("Task completed in %s: %s", r.spec, r.title)

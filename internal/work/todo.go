@@ -128,7 +128,7 @@ func Todos(p project.Project) ([]Todo, error) {
 		}
 		t := Todo{Slug: slug, Path: filepath.Join(todosDir(p), e.Name())}
 		if t.Body, err = ReadMarkdown(t.Path, &t.Meta); err != nil {
-			return nil, err
+			continue // reported by Unreadable
 		}
 		todos = append(todos, t)
 	}

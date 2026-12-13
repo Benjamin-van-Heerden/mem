@@ -199,7 +199,8 @@ A work log records a stretch of work as fact: its goal, what was done, decisions
 
 - `mem log new` creates `.mem/logs/<user>_<YYYYMMDD>_<HHMMSS>.md` from a template, listing your commits and the files they touched since your last log or completed task. It also shows the open todos, the 🧹 QUEUE (see The queue) and the running dev servers (see Dev servers), and its instruction has the agent settle the queue before it writes the log: a log point is where finished specs get completed and todos reviewed, so the queue is raised again as work builds up.
 - `mem log commit [<log>] <path>...` commits your newest log, or the one you name: `mem log new` prints the command with its log's name, so two sessions writing logs in one checkout each commit their own. It refuses a log with unfilled placeholders, also one named as a record. Otherwise it commits the log with the `.mem/` records you name, such as todos you added, deleted or re-confirmed, then syncs and pushes. A named path that holds nothing to commit, such as a todo whose removal is already committed, is reported and left out.
-- Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session.
+- Logs are written at checkpoints: a completed spec, a release, the work-log nudge, the user wrapping up. A log is never the end of a session. `mem log new` lists the commits and files since your last log, so the log written when a spec completes covers that spec's tasks.
+- A record file that cannot be read, such as one whose frontmatter was removed by hand, is left out of the listings and named under ⚠️ UNREADABLE RECORDS at onboard and in `mem todo list` and `mem spec list`, until the file is fixed. A value that only lacks quotes, such as a title with a colon, is read as written.
 - mem nudges for a log as your work since the last checkpoint grows. A log is suggested from 5 commits, 10 files or 500 lines, and due from 10 commits, 20 files or 1,200 lines. The nudge comes after commits, with your messages, after compaction and, in Cursor, at the end of a turn.
 
 Onboard shows your latest log, and up to two more of yours from the last 14 days while they fit 8,000 bytes together, and lists other recent ones by title. A latest log longer than that is cut there; `mem log show <log>` prints all of it.
@@ -273,6 +274,8 @@ The `[claude]`, `[codex]` and `[cursor]` settings turn these off.
 - `onboard.md`: the last onboard context, when it was too long to print.
 - `release-notes.md`: a release notes draft waiting for `mem promote production --confirm`.
 - `stop_nudge`: the last work-log follow-up sent to Cursor, so it is not repeated.
+- `queue_nudge`: the last reminder about finished specs, so it is not repeated.
+- `checkpoint_uncommitted.json`: the uncommitted changes that were in the checkout at the last work log or completed task. They count toward the next work log only once they grow, so files another session left there do not keep a log due.
 
 Anything here can be deleted; mem writes it again when needed.
 

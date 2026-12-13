@@ -42,6 +42,7 @@ func writeContext(ctx context.Context, out io.Writer, p project.Project, user st
 		}
 	}
 
+	writeUnreadable(out, p)
 	todos, err := work.Todos(p)
 	if err != nil {
 		return state, err

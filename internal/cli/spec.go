@@ -84,6 +84,7 @@ func (a *app) specList() *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
+			defer writeUnreadable(out, p)
 			output.Section(out, "📋 SPECS")
 			if len(specs) == 0 {
 				fmt.Fprintln(out, "No open specs.")

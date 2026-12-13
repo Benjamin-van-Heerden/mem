@@ -94,6 +94,7 @@ func (a *app) todoList() *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
+			defer writeUnreadable(out, p)
 			output.Section(out, "📌 TODOS")
 			if len(todos) == 0 {
 				fmt.Fprintln(out, "No open todos.")

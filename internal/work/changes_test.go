@@ -57,3 +57,18 @@ func TestRecordChangesDescribesTheLifecycleOfRecords(t *testing.T) {
 		t.Fatalf("changes:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestATaskAddedToASpecThatDidNotChangeIsReported(t *testing.T) {
+	spec := ".mem/specs/billing/spec.md"
+	task := ".mem/specs/billing/tasks/02_refunds.md"
+	before := map[string]string{spec: front("title: Billing\nstatus: active")}
+	after := map[string]string{spec: before[spec], task: front("title: Refunds\nstatus: todo")}
+	// Only the task file changed, as after `mem task new`.
+	if got := RecordChanges([]string{task}, revision(before), revision(after)); len(got) != 1 || got[0] != "Task added to billing: Refunds" {
+		t.Fatalf("changes = %q", got)
+	}
+	// A task that arrives together with its new spec is part of "Spec drafted".
+	if got := RecordChanges([]string{spec, task}, revision(nil), revision(after)); len(got) != 1 || got[0] != "Spec drafted: Billing" {
+		t.Fatalf("changes for a new spec = %q", got)
+	}
+}
