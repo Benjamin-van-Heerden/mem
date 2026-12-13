@@ -116,7 +116,7 @@ It is a map, not a manual. Each module gets a few lines: what it is for, the fil
 - On an existing doc, `mem structure` lists the code changed since the doc was last committed, so only the affected sections are updated.
 - Past 5 changed code files or 1,000 changed lines, onboard and `mem log new` flag it as out of date.
 
-Markdown, `.mem/`, `AGENTS.md`, lockfiles, binaries and generated or vendored files do not count as code changes. `[structure] ignore` and `include` adjust this.
+Markdown, `.mem/`, `AGENTS.md`, lockfiles, binaries and generated or vendored files do not count as code changes. A file that only moved counts as one changed line, since a move changes where things are; a new binary or data file counts none. `[structure] ignore` and `include` adjust this.
 
 ## Docs
 
@@ -135,7 +135,7 @@ schema = "npm run --silent db:summary"
 
 - At each onboard, every entry runs through the shell (`sh`, or `cmd` on Windows) from the repository root, in name order.
 - The command can name any interpreter, call a script in `.mem/runnables/` or elsewhere, or reuse one of the project's own scripts. When the command names the interpreter, the script needs no executable bit or shebang.
-- Each runs with a 15-second limit. Its stdout is included, cut off after 20,000 characters. Stderr is not shown, apart from the first line when it fails.
+- Each runs with a 15-second limit; one that runs longer is stopped together with the processes it started. Its stdout is included, cut off after 20,000 characters. Stderr is not shown, apart from the first line when it fails.
 - A failure or timeout prints a ⚠️ line, and onboard carries on.
 
 `.mem/runnables/` is the place for scripts written only for onboard. A file there does not run unless an entry names it. For example, `.mem/runnables/routes.sh`, listed as `routes = "sh .mem/runnables/routes.sh"`:

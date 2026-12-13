@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,5 +164,58 @@ func TestTreeOfAFolderProjectNeedsNoGit(t *testing.T) {
 	}
 	if want := "clients/\n  acme/\n    invoice.pdf\nnotes.md"; tree != want {
 		t.Fatalf("Tree =\n%s", tree)
+	}
+}
+
+func TestDriftCountsMovesAndSkipsDataFilesAndReadsNonASCIIPaths(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	run(t, root, "init", "--quiet", "-b", "dev")
+	run(t, root, "config", "user.name", "Test")
+	run(t, root, "config", "user.email", "test@example.com")
+	p := project.Project{Root: root}
+	for i := range 6 {
+		write(t, root, fmt.Sprintf("lib/f%d.go", i), fmt.Sprintf("package lib\n\nconst F%d = %d\n", i, i))
+	}
+	write(t, root, RelPath, Template)
+	run(t, root, "add", ".")
+	run(t, root, "commit", "--quiet", "-m", "structure")
+
+	// A folder is renamed, a database and a large log are left in the working tree, and a file has an accent.
+	run(t, root, "mv", "lib", "core")
+	run(t, root, "commit", "--quiet", "-m", "Move lib to core")
+	write(t, root, "data.db", "SQLite format 3\x00"+strings.Repeat("row\n\x00", 5000))
+	write(t, root, "café.go", "package main\n")
+	d, err := Measure(ctx, p)
+	if err != nil || !d.Stale() {
+		t.Fatalf("a move of six files does not make the doc stale: %+v, %v", d, err)
+	}
+	lines := map[string]int{}
+	for _, c := range d.Changes {
+		lines[c.Path] = c.Lines
+	}
+	if lines["core/f0.go"] != 1 || lines["café.go"] != 1 || lines["data.db"] != 0 || len(d.Changes) != 7 {
+		t.Fatalf("changes = %v", d.Changes)
+	}
+}
+
+func TestALongTreeIsCutByDepthSoEveryTopLevelDirectoryShows(t *testing.T) {
+	var files []string
+	for i := range 400 {
+		files = append(files, fmt.Sprintf("assets/icons/set/icon%03d.svg", i))
+	}
+	files = append(files, "cmd/app/main.go", "internal/api/server.go", "web/src/index.ts", "README.md")
+	tree := renderTree(files)
+	for _, want := range []string{"assets/\n  icons/\n    set/ (400 files)", "cmd/\n  app/\n    main.go", "internal/\n", "web/\n", "README.md"} {
+		if !strings.Contains(tree, want) {
+			t.Fatalf("the tree lacks %q:\n%s", want, tree)
+		}
+	}
+	if strings.Contains(tree, "icon000.svg") || strings.Count(tree, "\n") > maxTreeEntries {
+		t.Fatalf("the tree was not cut:\n%s", tree)
+	}
+	// A tree that fits is drawn whole, without counts.
+	if small := renderTree([]string{"cmd/app/main.go", "README.md"}); small != "README.md\ncmd/\n  app/\n    main.go" {
+		t.Fatalf("small tree:\n%s", small)
 	}
 }

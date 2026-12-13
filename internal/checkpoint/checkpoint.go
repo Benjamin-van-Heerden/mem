@@ -124,7 +124,7 @@ func (c commit) only(dir string) bool {
 
 // history reads up to n non-merge commits on HEAD, newest first, with the files each changed and their line counts.
 func history(ctx context.Context, root string, n int) ([]commit, error) {
-	out, err := git.Run(ctx, root, "log", "--no-merges", "-n", strconv.Itoa(n), "--format=%x00%h%x09%ae%x09%s%x09%(trailers:key="+strings.TrimSuffix(TaskTrailer, ":")+",valueonly,separator=%x2C)", "--numstat", "--summary", "HEAD")
+	out, err := git.Run(ctx, root, "-c", structure.PlainPaths, "log", "--no-merges", "-n", strconv.Itoa(n), "--format=%x00%h%x09%ae%x09%s%x09%(trailers:key="+strings.TrimSuffix(TaskTrailer, ":")+",valueonly,separator=%x2C)", "--numstat", "--summary", "HEAD")
 	if err != nil {
 		return nil, err
 	}

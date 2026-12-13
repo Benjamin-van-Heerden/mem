@@ -3,7 +3,9 @@
 package structure
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -145,10 +147,11 @@ func ChangesSince(ctx context.Context, p project.Project, base string) (Drift, e
 }
 
 // Diff lists every file changed between base and the working tree, including new untracked files, with its
-// changed lines, most changed first. Binary files count no lines.
+// changed lines, most changed first. Binary files count no lines; a file that only moved counts one, since a move
+// changes where things are.
 func Diff(ctx context.Context, root, base string) ([]Change, error) {
 	var changes []Change
-	numstat, err := git.Run(ctx, root, "diff", "--numstat", base)
+	numstat, err := git.Run(ctx, root, "-c", PlainPaths, "diff", "--numstat", base)
 	if err != nil {
 		return nil, err
 	}
@@ -159,20 +162,45 @@ func Diff(ctx context.Context, root, base string) ([]Change, error) {
 		}
 		added, _ := strconv.Atoi(fields[0])
 		deleted, _ := strconv.Atoi(fields[1])
-		changes = append(changes, Change{Path: RenamedTo(fields[2]), Lines: added + deleted})
+		lines := added + deleted
+		if lines == 0 && fields[0] != "-" && strings.Contains(fields[2], " => ") {
+			lines = 1
+		}
+		changes = append(changes, Change{Path: RenamedTo(fields[2]), Lines: lines})
 	}
-	untracked, err := git.Run(ctx, root, "ls-files", "--others", "--exclude-standard")
+	untracked, err := git.Run(ctx, root, "-c", PlainPaths, "ls-files", "--others", "--exclude-standard")
 	if err != nil {
 		return changes, err
 	}
 	for _, file := range strings.Split(untracked, "\n") {
-		if data, err := os.ReadFile(filepath.Join(root, file)); err == nil && file != "" {
-			changes = append(changes, Change{Path: file, Lines: strings.Count(string(data), "\n")})
+		if file != "" {
+			changes = append(changes, Change{Path: file, Lines: countLines(filepath.Join(root, file))})
 		}
 	}
 	sort.SliceStable(changes, func(i, j int) bool { return changes[i].Lines > changes[j].Lines })
 	return changes, nil
 }
+
+// PlainPaths is the setting, passed with -c, that has Git print paths as they are; by default it quotes and
+// escapes those with non-ASCII characters, which would then match no pattern and no file.
+const PlainPaths = "core.quotePath=false"
+
+// countLines counts the lines of a new file the way Git would for a diff: none for a binary file. It reads at most
+// maxCounted bytes, so a large data file left in the working tree is neither read whole nor counted as code.
+func countLines(file string) int {
+	f, err := os.Open(file)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxCounted))
+	if err != nil || bytes.IndexByte(data[:min(len(data), 8000)], 0) >= 0 {
+		return 0
+	}
+	return bytes.Count(data, []byte("\n"))
+}
+
+const maxCounted = 1 << 20
 
 func (d *Drift) add(p project.Project, file string, lines int) {
 	if lines == 0 || !Relevant(file, p.Config.Structure) {
@@ -273,7 +301,7 @@ func Tree(ctx context.Context, p project.Project) (string, error) {
 		}
 		return renderTree(files), nil
 	}
-	out, err := git.Run(ctx, p.Root, "ls-files", "--cached", "--others", "--exclude-standard")
+	out, err := git.Run(ctx, p.Root, "-c", PlainPaths, "ls-files", "--cached", "--others", "--exclude-standard")
 	if err != nil {
 		return "", err
 	}
@@ -286,24 +314,57 @@ func Tree(ctx context.Context, p project.Project) (string, error) {
 	return renderTree(files), nil
 }
 
+// renderTree draws files as an indented tree of at most about maxTreeEntries lines. A tree that is longer is cut by
+// depth rather than by length, so that one deep folder cannot hide the directories that come after it: the levels
+// that fit are drawn whole, and each directory whose contents are left out says how many files it holds.
 func renderTree(files []string) string {
 	sort.Strings(files)
-	var lines []string
-	seen := map[string]bool{}
+	type entry struct {
+		name       string
+		depth      int
+		dir        bool
+		filesUnder int
+	}
+	var entries []entry
+	index := map[string]int{}
+	perDepth := map[int]int{}
 	for _, file := range files {
 		parts := strings.Split(file, "/")
 		for depth := range parts {
 			key := strings.Join(parts[:depth+1], "/")
-			if seen[key] {
-				continue
+			dir := depth < len(parts)-1
+			i, seen := index[key]
+			if !seen {
+				i = len(entries)
+				index[key] = i
+				entries = append(entries, entry{name: parts[depth], depth: depth, dir: dir})
+				perDepth[depth]++
 			}
-			seen[key] = true
-			name := parts[depth]
-			if depth < len(parts)-1 {
-				name += "/"
+			if dir {
+				entries[i].filesUnder++
 			}
-			lines = append(lines, strings.Repeat("  ", depth)+name)
 		}
+	}
+	// The deepest level that still fits; the top level is always drawn.
+	maxDepth, drawn := 0, perDepth[0]
+	for perDepth[maxDepth+1] > 0 && drawn+perDepth[maxDepth+1] <= maxTreeEntries {
+		maxDepth++
+		drawn += perDepth[maxDepth]
+	}
+	cut := drawn < len(entries)
+	var lines []string
+	for _, e := range entries {
+		if e.depth > maxDepth {
+			continue
+		}
+		line := strings.Repeat("  ", e.depth) + e.name
+		if e.dir {
+			line += "/"
+			if cut && e.depth == maxDepth {
+				line += " (" + strconv.Itoa(e.filesUnder) + " files)"
+			}
+		}
+		lines = append(lines, line)
 	}
 	if len(lines) > maxTreeEntries {
 		omitted := len(lines) - maxTreeEntries

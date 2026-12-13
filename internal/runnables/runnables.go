@@ -44,6 +44,9 @@ func run(ctx context.Context, root, name, command string) Result {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := shell.Command(ctx, command)
+	// A runnable that times out is stopped together with what it started, such as the interpreter a script runs:
+	// otherwise each onboard would leave one more of them running.
+	shell.StopTree(cmd)
 	cmd.Dir = root
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
@@ -51,7 +54,8 @@ func run(ctx context.Context, root, name, command string) Result {
 	err := cmd.Run()
 	r.Output = strings.TrimSpace(stdout.String())
 	if len(r.Output) > maxOutput {
-		r.Output = r.Output[:maxOutput] + fmt.Sprintf("\n... output truncated at %d characters", maxOutput)
+		// Cut between characters: half of one would put invalid text into the context.
+		r.Output = strings.ToValidUTF8(r.Output[:maxOutput], "") + fmt.Sprintf("\n... output truncated at %d characters", maxOutput)
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
