@@ -243,7 +243,7 @@ func askForTemplates(ctx context.Context, out io.Writer, source string) error {
 		if t.HasSetup {
 			setup = "yes"
 		}
-		rows = append(rows, []string{t.Name, setup, t.Description})
+		rows = append(rows, []string{t.Name, setup, t.Summary()})
 	}
 	if len(available) == 0 {
 		fmt.Fprintln(out, "The library has no templates yet.")

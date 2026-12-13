@@ -107,3 +107,65 @@ func TestLibraryClonesPullsAndLetsLaterTemplatesOverride(t *testing.T) {
 		t.Fatalf("pull did not bring in the new memory: %v", err)
 	}
 }
+
+func TestAStaleLibraryCloneNeverTakesTheProjectBackAndARewrittenLibraryIsFollowed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	source, work := library(t, map[string]string{
+		"base/template.toml":         "description = \"Shared\"\n",
+		"base/docs/guide.md":         "v1\n",
+		"base/changes/2026-01-01.md": "# Turn\nDo the thing.\n",
+	})
+	p := newProject(t, "base")
+	sync(t, p, source)
+	commitFiles(t, work, map[string]string{"base/docs/guide.md": "v2\n", "base/docs/extra.md": "extra\n"})
+	sync(t, p, source)
+	lock := read(t, p.Root, LockPath)
+
+	// Another machine's clone is still at the first version and cannot be refreshed: the project already has more.
+	lib, _, err := Open(ctx, source, false)
+	if err != nil || !lib.Stale {
+		t.Fatalf("Open without a refresh: stale=%v, %v", lib.Stale, err)
+	}
+	run(t, lib.Dir, "reset", "--quiet", "--hard", "HEAD~1")
+	res, err := Sync(p, lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, p.Root, ".mem/docs/guide.md") != "v2\n" || read(t, p.Root, LockPath) != lock || len(res.Paths) > 0 || len(res.Changes) > 0 {
+		t.Fatalf("a stale clone changed the project: %+v\nguide: %q", res, read(t, p.Root, ".mem/docs/guide.md"))
+	}
+
+	// The library's history is replaced by a force-push, and a failed promotion left a file in the clone.
+	run(t, work, "commit", "--quiet", "--amend", "-m", "rewritten")
+	run(t, work, "push", "--quiet", "--force", "origin", "HEAD:main")
+	write(t, lib.Dir, "base/docs/draft.md", "never published\n")
+	lib, warning, err := Open(ctx, source, true)
+	if err != nil || warning != "" || lib.Stale {
+		t.Fatalf("Open after a force-push: stale=%v, warning %q, %v", lib.Stale, warning, err)
+	}
+	if run(t, lib.Dir, "rev-parse", "HEAD") != run(t, work, "rev-parse", "HEAD") {
+		t.Fatal("the clone did not follow the rewritten library")
+	}
+	if _, err := os.Stat(filepath.Join(lib.Dir, "base/docs/draft.md")); err == nil {
+		t.Fatal("an unpublished file survived the refresh")
+	}
+}
+
+func TestATemplateThatDoesNotParseDoesNotStopTheOthers(t *testing.T) {
+	t.Parallel()
+	source, _ := library(t, map[string]string{
+		"base/template.toml":  "description = \"Shared\"\n",
+		"base/docs/guide.md":  "guide\n",
+		"other/template.toml": "description = \"unterminated\n",
+	})
+	p := newProject(t, "base")
+	if res := sync(t, p, source); !mentions(res, "Added doc guide from base.") {
+		t.Fatalf("sync = %+v", res)
+	}
+	lib, _, _ := Open(context.Background(), source, false)
+	all, err := lib.Templates()
+	if err != nil || len(all) != 2 || !strings.Contains(all[1].Summary(), "does not parse") {
+		t.Fatalf("templates = %+v, %v", all, err)
+	}
+}

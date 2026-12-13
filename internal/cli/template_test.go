@@ -323,3 +323,96 @@ func TestOnboardRunsTemplateRunnablesAndPromoteSendsThemBack(t *testing.T) {
 		t.Fatalf("template list:\n%s", list)
 	}
 }
+
+func TestPromoteSendsOnlyTheItemAndLeavesNothingUnpublishedInTheClone(t *testing.T) {
+	t.Parallel()
+	base, library, libraryWork := templateWorld(t)
+	pushLibrary(t, libraryWork, map[string]string{
+		"nextjs-web/skills/deploy/SKILL.md":       "deploy\n",
+		"nextjs-web/skills/deploy/scripts/run.py": "print('run')\n",
+		"nextjs-web/docs/api.md":                  "web api\n",
+		"shared/template.toml":                    "description = \"Shared\"\n",
+		"shared/docs/api.md":                      "shared api\n",
+	})
+	root := templateProject(t, base, "app", library)
+	libraryTip := func() string { return run(t, libraryWork, "ls-remote", "origin", "refs/heads/main") }
+
+	// Using the skill leaves build output and a secret in its folder, which the project ignores.
+	writeFile(t, root, ".gitignore", "__pycache__/\n.env\n")
+	run(t, root, "add", ".gitignore")
+	run(t, root, "commit", "--quiet", "-m", "ignore rules")
+	run(t, root, "push", "--quiet")
+	writeFile(t, root, ".agents/skills/deploy/scripts/__pycache__/run.pyc", "bytecode\n")
+	writeFile(t, root, ".agents/skills/deploy/scripts/.env", "DEPLOY_TOKEN=secret\n")
+	if out := mem(t, root, "onboard"); strings.Contains(out, "Skill deploy has local edits") {
+		t.Fatalf("ignored files count as local edits:\n%s", out)
+	}
+	writeFile(t, root, ".agents/skills/deploy/SKILL.md", "deploy, improved\n")
+	mem(t, root, "template", "promote", "skill", "deploy")
+	run(t, libraryWork, "pull", "--quiet", "origin", "main")
+	if files := run(t, libraryWork, "ls-files", "nextjs-web/skills/deploy"); files != "nextjs-web/skills/deploy/SKILL.md\nnextjs-web/skills/deploy/scripts/run.py" {
+		t.Fatalf("the promoted skill holds:\n%s", files)
+	}
+
+	// A promotion that fails after writing into the clone leaves nothing there for other projects to sync.
+	before := libraryTip()
+	writeFile(t, root, ".agents/skills/deploy/SKILL.md", "deploy, private draft\n")
+	hooks := filepath.Join(library, "hooks", "pre-receive")
+	writeFile(t, library, "hooks/pre-receive", "#!/bin/sh\nexit 1\n")
+	os.Chmod(hooks, 0o755)
+	if err := memErr(t, root, "template", "promote", "skill", "deploy"); err == nil || !strings.Contains(err.Error(), "nothing was promoted") {
+		t.Fatalf("promote against a library that refuses the push: %v", err)
+	}
+	os.Remove(hooks)
+	other := templateProject(t, base, "other", library)
+	if skill, _ := os.ReadFile(filepath.Join(other, ".agents/skills/deploy/SKILL.md")); string(skill) != "deploy, improved\n" || libraryTip() != before {
+		t.Fatalf("an unpublished draft reached another project: %q", skill)
+	}
+
+	// The project gets doc api from nextjs-web once shared, listed first, provides it too: promoting to shared would be undone.
+	config := filepath.Join(root, ".mem", "config.toml")
+	data, _ := os.ReadFile(config)
+	os.WriteFile(config, []byte(strings.Replace(string(data), "use = ['nextjs-web']", "use = ['shared', 'nextjs-web']", 1)), 0o644)
+	writeFile(t, root, ".mem/docs/api.md", "web api, improved\n")
+	if err := memErr(t, root, "template", "promote", "doc", "api", "--to", "shared"); err == nil || !strings.Contains(err.Error(), "comes from nextjs-web") || !strings.Contains(err.Error(), "--to nextjs-web") {
+		t.Fatalf("promoting to a template that a later one overrides: %v", err)
+	}
+}
+
+func TestSyncSurvivesLibraryMistakesAndRespectsWhatTheProjectTurnedOff(t *testing.T) {
+	t.Parallel()
+	base, library, libraryWork := templateWorld(t)
+	pushLibrary(t, libraryWork, map[string]string{"nextjs-web/runnables/routes": "#!/bin/sh\necho routes v1\n", "nextjs-web/skills/review/SKILL.md": "review\n"})
+	root := templateProject(t, base, "app", library)
+
+	// The project turns the runnable off and keeps .claude/ out of Git; the library then changes both items.
+	config := filepath.Join(root, ".mem", "config.toml")
+	data, _ := os.ReadFile(config)
+	os.WriteFile(config, []byte(strings.Replace(string(data), "routes = '.mem/runnables/routes'\n", "", 1)), 0o644)
+	writeFile(t, root, ".gitignore", ".claude/\n")
+	run(t, root, "rm", "--quiet", "-r", "--cached", ".claude")
+	run(t, root, "add", "--all")
+	run(t, root, "commit", "--quiet", "-m", "turn routes off, ignore .claude")
+	run(t, root, "push", "--quiet")
+	os.RemoveAll(filepath.Join(root, ".claude", "skills"))
+	pushLibrary(t, libraryWork, map[string]string{"nextjs-web/runnables/routes": "#!/bin/sh\necho routes v2\n", "nextjs-web/skills/lint/SKILL.md": "lint\n"})
+
+	out := mem(t, root, "onboard")
+	if !strings.Contains(out, "Updated runnable routes from nextjs-web.") || !strings.Contains(out, "Added skill lint from nextjs-web.") || strings.Contains(out, "could not commit") || strings.Contains(out, "routes v2") {
+		t.Fatalf("onboard output:\n%s", out)
+	}
+	if data, _ := os.ReadFile(config); strings.Contains(string(data), "routes") {
+		t.Fatalf("the update turned the runnable back on:\n%s", data)
+	}
+	if status := run(t, root, "status", "--porcelain"); status != "" {
+		t.Fatalf("the sync left changes uncommitted:\n%s", status)
+	}
+
+	// The template is renamed in the library: onboard says so and still prints the context.
+	run(t, libraryWork, "mv", "nextjs-web", "web")
+	pushLibrary(t, libraryWork, nil)
+	out = mem(t, root, "onboard")
+	if !strings.Contains(out, "⚠️ Template items were not synced: the template library has no template \"nextjs-web\"") || !strings.Contains(out, "AGENT INSTRUCTION") {
+		t.Fatalf("onboard with a renamed template:\n%s", out)
+	}
+}

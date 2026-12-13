@@ -2,6 +2,7 @@ package templates
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -12,8 +13,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/agentsmd"
+	"github.com/Benjamin-van-Heerden/mem/internal/git"
 	"github.com/Benjamin-van-Heerden/mem/internal/project"
 )
 
@@ -61,7 +64,7 @@ func Sync(p *project.Project, lib Library, adopted ...string) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	s.res = &res
+	s.res, s.stale = &res, lib.Stale
 
 	provided := map[string]bool{}
 	for _, item := range items {
@@ -71,7 +74,8 @@ func Sync(p *project.Project, lib Library, adopted ...string) (Result, error) {
 		}
 	}
 	for key, rec := range s.lock {
-		if provided[key] || s.excluded(key) {
+		// A stale clone may simply not have the item yet.
+		if provided[key] || s.excluded(key) || s.stale {
 			continue
 		}
 		delete(s.lock, key)
@@ -87,11 +91,13 @@ func Sync(p *project.Project, lib Library, adopted ...string) (Result, error) {
 }
 
 type state struct {
-	p             *project.Project
-	agents        string
-	lock          map[string]LockItem
-	seen          map[string]LockChange
-	res           *Result
+	p      *project.Project
+	agents string
+	lock   map[string]LockItem
+	seen   map[string]LockChange
+	res    *Result
+	// stale says the library clone may be older than what the project already holds (Library.Stale).
+	stale         bool
 	agentsChanged bool
 	lockChanged   bool
 	configChanged bool
@@ -178,6 +184,11 @@ func (s *state) reconcile(item Item) error {
 		return err
 	}
 	rec, recorded := s.lock[key]
+	if s.stale && (st == StateUpdated || st == StateBothEdited) {
+		// Against a clone that was not refreshed, "the template changed" may mean that a teammate's sync already
+		// brought a newer version than the clone has: installing the clone's copy would take the project back.
+		return nil
+	}
 	promote := fmt.Sprintf("`mem template promote %s %s`", item.Kind, item.Name)
 	reset := fmt.Sprintf("`mem template reset %s %s`", item.Kind, item.Name)
 	switch st {
@@ -187,7 +198,7 @@ func (s *state) reconcile(item Item) error {
 			s.lockChanged = true
 		}
 	case StateMissing:
-		if err := s.install(item); err != nil {
+		if err := s.install(item, true); err != nil {
 			s.res.Lines = append(s.res.Lines, fmt.Sprintf("⚠️ Could not add %s %s from %s: %v. Tell the user; the template copy needs fixing.", item.Kind, item.Name, item.Template, err))
 			return nil
 		}
@@ -199,6 +210,10 @@ func (s *state) reconcile(item Item) error {
 		s.lockChanged = true
 		s.p.Config.Templates.Exclude = append(s.p.Config.Templates.Exclude, key)
 		s.configChanged = true
+		// An entry that still runs the deleted script would fail at every onboard.
+		if path := filepath.ToSlash(RunnablePath(item.Name)); item.Kind == Runnable && s.p.Config.Runnables[item.Name] == path {
+			delete(s.p.Config.Runnables, item.Name)
+		}
 		s.res.Lines = append(s.res.Lines, fmt.Sprintf("%s %s was deleted in this project, so it is now excluded from %s and will not come back. To restore it, remove %q from [templates] exclude in .mem/config.toml.", capitalize(item.Kind), item.Name, item.Template, key))
 	case StateInSync:
 		if !recorded || rec.Hash != template || rec.Template != item.Template {
@@ -206,7 +221,7 @@ func (s *state) reconcile(item Item) error {
 		}
 	case StateUpdated:
 		previous, _ := agentsmdMemories(s.agents)
-		if err := s.install(item); err != nil {
+		if err := s.install(item, false); err != nil {
 			s.res.Lines = append(s.res.Lines, fmt.Sprintf("⚠️ Could not update %s %s from %s: %v. Tell the user; the template copy needs fixing.", item.Kind, item.Name, item.Template, err))
 			return nil
 		}
@@ -236,8 +251,10 @@ func (s *state) record(item Item, hash string) {
 	s.lockChanged = true
 }
 
-// install writes the template's copy of item into the project.
-func (s *state) install(item Item) error {
+// install writes the template's copy of item into the project. enable also gives a runnable its [runnables] entry,
+// as when it is first installed; an update leaves the entry alone, so a runnable the project turned off by removing
+// its entry stays off.
+func (s *state) install(item Item, enable bool) error {
 	switch item.Kind {
 	case Memory:
 		body, err := os.ReadFile(item.Path)
@@ -255,7 +272,7 @@ func (s *state) install(item Item) error {
 		if err := os.RemoveAll(dest); err != nil {
 			return err
 		}
-		if err := copyTree(item.Path, dest); err != nil {
+		if err := copyTree(item.Path, dest, nil); err != nil {
 			return err
 		}
 		s.res.changed(filepath.ToSlash(SkillPath(item.Name)))
@@ -273,7 +290,7 @@ func (s *state) install(item Item) error {
 		s.res.changed(path)
 		// Only the config makes a runnable run. An entry the project already has, perhaps with its own interpreter,
 		// stays as it is.
-		if _, ok := s.p.Config.Runnables[item.Name]; !ok {
+		if _, ok := s.p.Config.Runnables[item.Name]; !ok && enable {
 			if s.p.Config.Runnables == nil {
 				s.p.Config.Runnables = map[string]string{}
 			}
@@ -310,8 +327,25 @@ func (s *state) localHash(kind, name string) (string, bool, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}
-	hash, err := hashPath(path)
+	hash, err := hashTree(path, ignoredFiles(s.p.Root, localPath(kind, name)))
 	return hash, err == nil, err
+}
+
+// ignoredFiles lists the files under rel that the project's ignore rules keep out of Git, by absolute path: build
+// output and secrets that using a skill leaves in its folder, such as __pycache__ or .env. They are no part of the
+// item: they do not count as local edits, and a promotion does not send them to the library.
+func ignoredFiles(root, rel string) map[string]bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := git.Run(ctx, root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", rel)
+	if err != nil || out == "" {
+		return nil
+	}
+	ignored := map[string]bool{}
+	for _, file := range strings.Split(strings.TrimRight(out, "\x00"), "\x00") {
+		ignored[filepath.Join(root, filepath.FromSlash(file))] = true
+	}
+	return ignored
 }
 
 func agentsmdMemories(text string) (map[string]string, error) {
@@ -424,7 +458,10 @@ func hashBytes(data []byte) string {
 }
 
 // hashPath hashes a file's content, or a directory's relative paths and file contents.
-func hashPath(path string) (string, error) {
+func hashPath(path string) (string, error) { return hashTree(path, nil) }
+
+// hashTree is hashPath without the files in skip, which are named by absolute path.
+func hashTree(path string, skip map[string]bool) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", err
@@ -438,7 +475,7 @@ func hashPath(path string) (string, error) {
 	}
 	h := sha256.New()
 	err = filepath.WalkDir(path, func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || d.Name() == ".DS_Store" {
+		if err != nil || d.IsDir() || d.Name() == ".DS_Store" || skip[file] {
 			return err
 		}
 		data, err := os.ReadFile(file)
@@ -455,15 +492,17 @@ func hashPath(path string) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func copyTree(from, to string) error {
+// copyTree copies a directory without the files in skip, which are named by absolute path. A directory is made
+// only once a file goes into it, so one that holds nothing but skipped files is not copied.
+func copyTree(from, to string, skip map[string]bool) error {
 	return filepath.WalkDir(from, func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.Name() == ".DS_Store" {
+		if err != nil || d.IsDir() || d.Name() == ".DS_Store" || skip[file] {
 			return err
 		}
 		rel, _ := filepath.Rel(from, file)
 		dest := filepath.Join(to, rel)
-		if d.IsDir() {
-			return os.MkdirAll(dest, 0o755)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
 		}
 		return copyFile(file, dest)
 	})

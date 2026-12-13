@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/agenthooks"
@@ -166,7 +167,9 @@ func syncTemplates(ctx context.Context, p *project.Project, pull bool) ([]string
 	dirty, _ := git.Run(ctx, p.Root, append([]string{"status", "--porcelain", "--"}, templatePaths...)...)
 	res, err := templates.Sync(p, lib)
 	if err != nil {
-		return nil, err
+		// A mistake in the library, such as a template that was renamed there, must not stop onboard or sync in
+		// every project that uses it.
+		return append(lines, fmt.Sprintf("⚠️ Template items were not synced: %v. Tell the user; the template library or [templates] in .mem/config.toml needs fixing.", err)), nil
 	}
 	todoLines, todoPaths, err := conventionTodos(*p, res.Memories)
 	if err != nil {
@@ -177,6 +180,9 @@ func syncTemplates(ctx context.Context, p *project.Project, pull bool) ([]string
 		return nil, err
 	}
 	todoLines, todoPaths = append(todoLines, changeLines...), append(todoPaths, changePaths...)
+	// A path .gitignore keeps out of Git, as some projects do with .claude/, cannot be committed and would fail
+	// the commit of everything else.
+	res.Paths = slices.DeleteFunc(res.Paths, func(path string) bool { return settingsIgnored(ctx, p.Root, path) })
 	res.Paths = append(res.Paths, todoPaths...)
 	lines = append(lines, res.Lines...)
 	lines = append(lines, todoLines...)

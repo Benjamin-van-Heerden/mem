@@ -231,3 +231,21 @@ func TestSyncInstallsRunnablesExecutableWithLFLineEndings(t *testing.T) {
 		t.Fatalf("a locally edited runnable was overwritten or not flagged: %v", res.Lines)
 	}
 }
+
+func TestDeletingATemplateRunnableAlsoStopsItFromRunning(t *testing.T) {
+	t.Parallel()
+	source, _ := library(t, map[string]string{
+		"base/template.toml":    "description = \"Shared\"\n",
+		"base/runnables/routes": "#!/bin/sh\necho routes\n",
+	})
+	p := newProject(t, "base")
+	sync(t, p, source)
+	if p.Config.Runnables["routes"] != ".mem/runnables/routes" {
+		t.Fatalf("runnables after install = %v", p.Config.Runnables)
+	}
+	os.Remove(filepath.Join(p.Root, ".mem", "runnables", "routes"))
+	sync(t, p, source)
+	if _, runs := p.Config.Runnables["routes"]; runs || !strings.Contains(read(t, p.Root, ".mem/config.toml"), "exclude = ['runnable:routes']") || strings.Contains(read(t, p.Root, ".mem/config.toml"), "runnables/routes") {
+		t.Fatalf("config after deleting the script:\n%s", read(t, p.Root, ".mem/config.toml"))
+	}
+}

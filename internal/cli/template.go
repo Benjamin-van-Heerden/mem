@@ -134,7 +134,7 @@ func (a *app) templateList() *cobra.Command {
 					if t.HasSetup {
 						setup = "yes"
 					}
-					rows = append(rows, []string{t.Name, used, setup, t.Description})
+					rows = append(rows, []string{t.Name, used, setup, t.Summary()})
 				}
 				fmt.Fprintln(out)
 				table(out, rows)

@@ -67,7 +67,8 @@ func (s *state) reconcileChanges(changes []Change, adopted []string) {
 		}
 	}
 	for key := range s.seen {
-		if !given[key] {
+		// A stale clone may not have the note yet; forgetting it would raise its todo a second time.
+		if !given[key] && !s.stale {
 			delete(s.seen, key)
 			s.lockChanged = true
 		}
