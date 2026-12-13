@@ -187,6 +187,7 @@ func (a *app) specComplete() *cobra.Command {
 	return &cobra.Command{
 		Use:   "complete <spec>",
 		Short: "Mark a spec completed, archive it, commit that, sync and push",
+		Long:  "Refuses while a task is pending, or while the branch is not in step with the shared codebase, which needs the remote. Otherwise it moves the spec to .mem/specs/archive/, commits that, syncs and pushes, and asks for the work log that covers the spec. In a single-branch project, which has no promotion, it runs the project's checks first.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)
@@ -227,7 +228,7 @@ func (a *app) specComplete() *cobra.Command {
 				how := strings.Join(r.Nudges, "\n") + "\n"
 				if !r.Fetched {
 					// The reason already carries the fetch error; the sync's own nudge would repeat it.
-					how = "Check the connection to the remote with the user.\n"
+					how = "Check the connection to the remote with the user. The spec stays open until the remote can be reached; other work can go on meanwhile.\n"
 				}
 				return fmt.Errorf("spec %s cannot be completed until the branch is in step with the shared codebase: %s.\n%sResolve this with the user, then run `mem spec complete %s` again", s.Slug, strings.Join(r.Unsettled(), "; "), how, s.Slug)
 			}

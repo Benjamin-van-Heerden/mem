@@ -18,7 +18,7 @@ func updateCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "update",
 		Short: "Replace this mem with the latest release if it is newer",
-		Long:  "Onboard does this automatically. Set MEM_NO_UPDATE=1 to turn the automatic update off. Development builds are never replaced.",
+		Long:  "Looks up the latest release and, when it is newer than this mem, downloads the binary for this platform, verifies it against the release's checksums and replaces this executable. Onboard does this automatically; set MEM_NO_UPDATE=1 to turn the automatic update off. Development builds are never replaced.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

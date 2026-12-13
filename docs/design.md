@@ -39,7 +39,7 @@ AGENTS.md                           managed <mem> block, <memories> block, user 
 ```
 
 ```toml
-schema = 1
+schema = 5
 name = "praxis-app"
 description = "One line about the project"
 

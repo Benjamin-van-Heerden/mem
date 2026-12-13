@@ -2,7 +2,7 @@
 
 <!-- Managed by mem. Replaced on onboard; change it in the mem source, not here. -->
 
-This project uses mem, a command-line tool that builds context for coding agents and keeps the project's work records in this repository. AGENTS.md says to run `mem onboard` at the start of every session. When `mem` is not installed, follow all four steps below, then run `mem onboard`.
+This project uses mem, a command-line tool that builds context for coding agents and keeps the project's work records in the project's own `.mem/` folder. AGENTS.md says to run `mem onboard` at the start of every session. When `mem` is not installed, follow all four steps below, then run `mem onboard`.
 
 **mem must end up permanently on PATH.** Every session starts with `mem onboard`, and agents run mem commands throughout the work. A mem that is only on PATH for the current session fails the same way in the next one. Step 2 is not optional.
 

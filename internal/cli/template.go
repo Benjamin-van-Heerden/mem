@@ -40,6 +40,7 @@ func (a *app) templateUse() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "use <template>",
 		Short: "Start using a template in this project and draw in its items",
+		Long:  "Adds the template to [templates] use in .mem/config.toml and draws its memories, skills, docs and runnables into the project, as `mem init --template` does, but without the template's one-time setup. A later template in use wins when two provide the same item.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)

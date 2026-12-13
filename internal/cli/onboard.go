@@ -31,6 +31,7 @@ func (a *app) onboardCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "onboard",
 		Short: "Sync with the shared codebase, apply updates and build project context",
+		Long:  "Run it at the start of every session. It updates mem itself when a newer release exists, leaves staging or production for the development branch, brings the branch up to date, applies mem's updates to the project's files and commits them, syncs template items, and prints the project context: the structure doc, docs, runnable output, specs, todos, recent work logs and the instruction for the agent. A context too long to print is written to .mem/local/onboard.md. --offline uses no network: nothing is updated, fetched or pushed.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

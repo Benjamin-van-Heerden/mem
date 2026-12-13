@@ -32,6 +32,7 @@ func (a *app) initCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up mem in the current Git repository, or with --folder in a plain folder",
+		Long:  "Without --template or --no-template it changes nothing and lists the template library's templates, for the user to choose from. With one of them it writes .mem/config.toml, the guides in .mem/, the mem block in AGENTS.md (existing content is kept), the agent hook files and the .gitignore entry, creates the development, staging and production branches that are missing, and commits and pushes the setup on the development branch. --single-branch sets up a project without release branches, and --folder a plain folder without Git. It refuses a repository that already has .mem/config.toml, and checks what could refuse the project before it creates a branch.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if folder {

@@ -21,7 +21,7 @@ func (a *app) syncCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "sync",
 		Short: "Bring this checkout up to date with the shared codebase and push",
-		Long:  "Fetches and fast-forwards or safely rebases the current branch, pushes local commits once it is up to date, syncs template items, and reports what others pushed since the last fetch: commits, work record changes, and changed memories and skills.",
+		Long:  "Fetches and fast-forwards or safely rebases the current branch, pushes local commits once it is up to date, syncs template items, and reports what others pushed since the last fetch: commits, work record changes, and changed memories and skills. A feature branch, one that is neither the development branch nor a release branch and was not cut from a release branch, is also rebased onto the development branch; when it was pushed before, the rebased branch replaces the pushed one with a lease, so commits someone else pushed to it are never overwritten. The development and release branches are never rewritten. When an update is not safe, as with a conflict, nothing is changed and the output says what to do.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			lines, err := a.share(cmd, nil)

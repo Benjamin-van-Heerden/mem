@@ -16,6 +16,7 @@ func (a *app) structureCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "structure",
 		Short: "Create the codebase structure doc, or show what changed since it was last updated",
+		Long:  "Without a structure doc it writes the template to .mem/structure.md and prints the file tree with instructions to research the codebase and fill the doc in. With one, it lists the code files changed since the doc was last committed, most changed first, so the sections they affect can be updated. In a folder project the doc is kept by hand and nothing is measured.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

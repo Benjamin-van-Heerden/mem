@@ -168,7 +168,7 @@ func push(ctx context.Context, p project.Project, pl Plan, notes string) error {
 		if errors.Is(pushCtx.Err(), context.DeadlineExceeded) {
 			return fmt.Errorf("the push did not finish within %s and nothing was promoted. A slow pre-push hook or connection can cause this; run the command again: %w", networkTimeout, err)
 		}
-		return fmt.Errorf("push failed and nothing was promoted; if someone else just promoted, run the command again: %w", err)
+		return fmt.Errorf("push failed and nothing was promoted. If someone else just promoted, run the command again. If the Git host protects the branch and only takes pull requests, set [release] production_pr = true in .mem/config.toml, so releases go through one: %w", err)
 	}
 	return nil
 }

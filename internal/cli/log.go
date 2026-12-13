@@ -30,6 +30,7 @@ func (a *app) logNew() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "new",
 		Short: "Create a work log for the work since your last one",
+		Long:  "Creates .mem/logs/<user>_<timestamp>.md from a template that already lists your commits and the files changed since your last log, and prints the steps to finish it: fill it in, settle the open todos and the records that have stood still, and update a stale structure doc. `mem log commit` then commits and pushes it.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := a.project(cmd)
@@ -110,9 +111,9 @@ func (a *app) logNew() *cobra.Command {
 			step("If this work completed any of the open todos above, delete them now (`mem todo delete <todo>`). Record anything still to be done, including blockers and decisions waiting on the user, as todos (`mem todo new \"<title>\" \"<description>\" --priority <critical|high|medium|low>`).")
 			switch {
 			case drift.Stale():
-				step(fmt.Sprintf("The codebase structure doc is out of date (%d code files, %d lines changed since it was last updated). Update it now: run `mem structure` and follow its instructions.", len(drift.Changes), drift.Lines))
+				step(fmt.Sprintf("The structure doc is out of date (%d code files, %d lines changed since it was last updated). Update it now: run `mem structure` and follow its instructions.", len(drift.Changes), drift.Lines))
 			case drift.Missing:
-				step("There is no codebase structure doc yet. Offer the user to create one with `mem structure`.")
+				step("There is no structure doc yet. Offer the user to create one with `mem structure`.")
 			}
 			step(retitleSession())
 			if p.Folder() {
