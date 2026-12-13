@@ -46,7 +46,7 @@ func TestPullRequestsAndReviews(t *testing.T) {
 			}
 			w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/app/pull/7","state":"open","head":{"ref":"promotion/main/1","sha":"abc"}}`))
 		case r.URL.Path == "/repos/acme/app/pulls" && r.URL.Query().Get("base") == "main":
-			w.Write([]byte(`[{"number":7,"state":"open","head":{"ref":"promotion/main/1","sha":"abc"}},{"number":8,"state":"open","head":{"ref":"feature","sha":"def"}}]`))
+			w.Write([]byte(`[{"number":7,"state":"open","head":{"ref":"promotion/main/1","sha":"abc","repo":{"full_name":"acme/app"}}},{"number":8,"state":"open","head":{"ref":"feature","sha":"def","repo":{"full_name":"acme/app"}}},{"number":9,"state":"open","head":{"ref":"promotion/main/9","sha":"bad","repo":{"full_name":"mallory/app"}}}]`))
 		case r.URL.Path == "/repos/acme/app/pulls/7/reviews":
 			w.Write([]byte(`[{"user":{"login":"ann"},"state":"CHANGES_REQUESTED"},{"user":{"login":"ann"},"state":"APPROVED"},{"user":{"login":"bob"},"state":"COMMENTED"},{"user":{"login":"cy"},"state":"APPROVED"}]`))
 		default:

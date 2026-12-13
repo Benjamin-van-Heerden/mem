@@ -265,7 +265,7 @@ The `[claude]`, `[codex]` and `[cursor]` settings turn these off.
 **Git hooks** are installed in the repository's hooks directory. mem never overwrites a hook it did not write.
 
 - `post-commit` prints the work-log measure after each of your commits. It also notes unpushed commits once there are three or more, and a structure doc that has fallen behind.
-- With `protect = true`, `pre-commit` and `pre-push` refuse commits on staging or production, and pushes to them that do not come from `mem promote` or `mem deploy`. In a single-branch project they guard the `base` branch instead. mem's own commands that commit (`task complete`, `task drop`, `spec start`, `spec complete`, `log commit`) refuse on those branches with or without the hooks.
+- With `protect = true`, `pre-commit` and `pre-push` refuse commits on staging or production, and pushes to them that do not come from `mem promote` or `mem deploy`. In a single-branch project they guard the `base` branch instead. mem's own commands that commit (`task complete`, `task drop`, `spec start`, `spec complete`, `log commit`) refuse on those branches with or without the hooks. The hooks judge a push by where it goes, so the same repository reached by its URL or under another remote name is guarded too. They do nothing where `mem` is not on `PATH`, as in some GUI clients, and `git push --no-verify` skips them.
 
 ## Local files
 

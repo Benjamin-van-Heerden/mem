@@ -85,7 +85,9 @@ func (c *Client) CreatePR(ctx context.Context, title, body, head, base string) (
 	return pr.value(), err
 }
 
-// OpenPRs lists the open pull requests into base whose head branch starts with headPrefix.
+// OpenPRs lists the open pull requests into base whose head branch starts with headPrefix and is a branch of this
+// repository. A pull request from a fork can carry any branch name, so one named like a release must not be taken
+// for the project's own.
 func (c *Client) OpenPRs(ctx context.Context, base, headPrefix string) ([]PullRequest, error) {
 	var list []pullJSON
 	if err := c.do(ctx, http.MethodGet, c.path("pulls")+"?state=open&per_page=100&base="+url.QueryEscape(base), nil, &list); err != nil {
@@ -93,7 +95,7 @@ func (c *Client) OpenPRs(ctx context.Context, base, headPrefix string) ([]PullRe
 	}
 	var prs []PullRequest
 	for _, pr := range list {
-		if strings.HasPrefix(pr.Head.Ref, headPrefix) {
+		if strings.HasPrefix(pr.Head.Ref, headPrefix) && strings.EqualFold(pr.Head.Repo.FullName, c.Repo()) {
 			prs = append(prs, pr.value())
 		}
 	}
@@ -191,8 +193,11 @@ func (c *Client) do(ctx context.Context, method, target string, body, result any
 type pullJSON struct {
 	PullRequest
 	Head struct {
-		Ref string `json:"ref"`
-		SHA string `json:"sha"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
 	} `json:"head"`
 }
 

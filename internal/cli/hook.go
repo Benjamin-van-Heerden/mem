@@ -26,7 +26,11 @@ func (a *app) hookCommand() *cobra.Command {
 			if err != nil || !p.Config.Git.Protect {
 				return nil
 			}
-			return hooks.PrePush(p, args[0], cmd.InOrStdin())
+			url := ""
+			if len(args) > 1 {
+				url = args[1]
+			}
+			return hooks.PrePush(cmd.Context(), p, args[0], url, cmd.InOrStdin())
 		},
 	})
 	cmd.AddCommand(&cobra.Command{

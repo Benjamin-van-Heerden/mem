@@ -48,6 +48,10 @@ func Sync(ctx context.Context, p project.Project) ([]string, error) {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(p.Root, dir)
 	}
+	// With core.hooksPath set outside this repository, the directory serves the user's other repositories too.
+	local, _ := git.Run(ctx, p.Root, "config", "--local", "--get", "core.hooksPath")
+	anywhere, _ := git.Run(ctx, p.Root, "config", "--get", "core.hooksPath")
+	shared := anywhere != "" && local == ""
 	var lines []string
 	for _, h := range installed {
 		name := h.name
@@ -56,6 +60,8 @@ func Sync(ctx context.Context, p project.Project) ([]string, error) {
 		ours := err == nil && strings.Contains(string(existing), marker)
 		wanted := !h.protection || p.Config.Git.Protect
 		switch {
+		case !wanted && ours && shared:
+			// Another project may rely on the hook; here it does nothing, since it asks mem and mem reads protect.
 		case !wanted && ours:
 			if err := os.Remove(path); err != nil {
 				return lines, err
@@ -88,10 +94,11 @@ func purpose(p project.Project) string {
 }
 
 // PrePush rejects pushes to staging or production that do not come from mem promote, and in a single-branch
-// project pushes to the base branch.
-func PrePush(p project.Project, remote string, refs io.Reader) error {
+// project pushes to the base branch. remote and url are what Git passes the hook: the remote's name and where it
+// pushes to, or the URL twice for a push to a URL.
+func PrePush(ctx context.Context, p project.Project, remote, url string, refs io.Reader) error {
 	g := p.Config.Git
-	if os.Getenv(release.PromoteEnv) == "1" || remote != g.Remote {
+	if os.Getenv(release.PromoteEnv) == "1" || remote != g.Remote && !sameRepository(ctx, p, url) {
 		return nil
 	}
 	scanner := bufio.NewScanner(refs)
@@ -110,6 +117,14 @@ func PrePush(p project.Project, remote string, refs io.Reader) error {
 		}
 	}
 	return scanner.Err()
+}
+
+// sameRepository reports whether url is where the project's remote pushes to, so that the same repository reached
+// by its URL or under a second remote name is guarded too.
+func sameRepository(ctx context.Context, p project.Project, url string) bool {
+	clean := func(u string) string { return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git") }
+	guarded, err := git.Run(ctx, p.Root, "remote", "get-url", "--push", p.Config.Git.Remote)
+	return err == nil && url != "" && clean(url) == clean(guarded)
 }
 
 // PreCommit rejects commits made on staging or production, or on a single-branch project's base branch.

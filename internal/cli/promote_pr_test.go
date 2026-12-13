@@ -36,7 +36,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && path == "pulls":
 		var body map[string]string
 		json.NewDecoder(r.Body).Decode(&body)
-		pr := map[string]any{"number": len(f.prs) + 1, "html_url": fmt.Sprintf("https://github.com/acme/app/pull/%d", len(f.prs)+1), "state": "open", "body": body["body"], "base": body["base"], "head": map[string]any{"ref": body["head"], "sha": f.ref(body["head"])}}
+		pr := map[string]any{"number": len(f.prs) + 1, "html_url": fmt.Sprintf("https://github.com/acme/app/pull/%d", len(f.prs)+1), "state": "open", "body": body["body"], "base": body["base"], "head": map[string]any{"ref": body["head"], "sha": f.ref(body["head"]), "repo": map[string]any{"full_name": "acme/app"}}}
 		f.prs = append(f.prs, pr)
 		json.NewEncoder(w).Encode(pr)
 	case r.Method == http.MethodGet && path == "pulls":
