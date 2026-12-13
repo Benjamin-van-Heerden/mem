@@ -218,6 +218,8 @@ func TestInitRefusesAnAGENTSLinkAndWorksOnceItIsTheRegularFile(t *testing.T) {
 	base := t.TempDir()
 	repo := filepath.Join(base, "repo")
 	run(t, base, "init", "--quiet", "-b", "main", repo)
+	run(t, repo, "config", "user.name", "Test User")
+	run(t, repo, "config", "user.email", "test@example.com")
 	writeFile(t, repo, "CLAUDE.md", "# Notes\n")
 	if err := os.Symlink("CLAUDE.md", filepath.Join(repo, "AGENTS.md")); err != nil {
 		t.Skip("symlinks unavailable:", err)
