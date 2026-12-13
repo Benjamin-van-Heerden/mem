@@ -176,14 +176,24 @@ func replace(target string, binary []byte) error {
 	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
 		return err
 	}
+	old := ""
 	if runtime.GOOS == "windows" {
-		old := target + ".old"
+		old = target + ".old"
 		os.Remove(old)
-		if err := os.Rename(target, old); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := os.Rename(target, old); errors.Is(err, os.ErrNotExist) {
+			old = ""
+		} else if err != nil {
 			return err
 		}
 	}
-	return os.Rename(tmp.Name(), target)
+	if err := os.Rename(tmp.Name(), target); err != nil {
+		if old != "" {
+			// Without this, a failed update would leave no mem at all.
+			os.Rename(old, target)
+		}
+		return err
+	}
+	return nil
 }
 
 // Executable is the resolved path of the running mem.

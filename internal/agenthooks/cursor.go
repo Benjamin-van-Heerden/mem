@@ -24,7 +24,13 @@ var stopEntry = cursorEntry{Command: StopCommand, Timeout: 30}
 // SyncCursor adds, updates or removes mem's stop hook in .cursor/hooks.json. It keeps every other key, event and
 // entry, writes only when mem's entry changes and reports whether it did.
 func SyncCursor(root string, stop bool) (bool, error) {
-	return syncFile(root, CursorHooksPath, `{"version": 1}`, []memEntry{{"stop", stopEntry, isCursorEntry, stop}})
+	return syncFile(root, CursorHooksPath, cursorFresh, cursorEntries(stop))
+}
+
+const cursorFresh = `{"version": 1}`
+
+func cursorEntries(stop bool) []memEntry {
+	return []memEntry{{"stop", stopEntry, isCursorEntry, stop}}
 }
 
 func isCursorEntry(raw json.RawMessage) (bool, json.RawMessage) {

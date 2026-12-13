@@ -95,6 +95,7 @@ func moveRunnablesToConfig(p *Project) ([]string, error) {
 }
 
 func runnablesTodo(listed, skipped []string, now time.Time) string {
+	now = upgradeDay(now)
 	var b strings.Builder
 	fmt.Fprintf(&b, "---\ntitle: Review the runnables moved into the config\npriority: critical\ncreated_at: %q\n---\n\n", now.Format(time.RFC3339))
 	b.WriteString("mem now runs only the commands listed under `[runnables]` in `.mem/config.toml`: each entry is a name and a command, run through the shell from the repository root at onboard. A runnable can name its interpreter or reuse a project script, such as `python3 .mem/runnables/models.py` or `bun run db:summary`, and then needs no executable bit or shebang. Files in `.mem/runnables/` no longer run on their own. `.mem/README.md` describes runnables in full.\n\n")
@@ -171,7 +172,12 @@ func reshapeStructureDoc(p *Project) ([]string, error) {
 	return []string{p.Rel(todo)}, nil
 }
 
+// upgradeDay dates an upgrade's todo to the day rather than the second, so that two clones that upgrade before
+// either has the other's commit write the same file and Git merges them without a conflict.
+func upgradeDay(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
+
 func structureTodo(now time.Time) string {
+	now = upgradeDay(now)
 	return fmt.Sprintf(`---
 title: Reshape the structure doc into a map
 priority: critical

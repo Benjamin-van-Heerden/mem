@@ -154,3 +154,26 @@ func TestFolderProjectsGetTheirOwnInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestAHeadingLineInsideACodeFenceStaysPartOfItsMemory(t *testing.T) {
+	text, err := Install("# Project\n", "1.0.0", Staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := "Changelog entries look like this:\n\n```markdown\n## 1.2.0\n- Fixed the parser.\n```\n\nNewest first."
+	text, err = SetMemory(text, "changelog", body)
+	if err != nil {
+		t.Fatalf("a heading inside a code fence was refused: %v", err)
+	}
+	text, err = SetMemory(text, "logging", "Use the logger.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memories, err := Memories(text)
+	if err != nil || len(memories) != 2 || memories[0].Body != body {
+		t.Fatalf("memories = %+v, %v", memories, err)
+	}
+	if _, err := SetMemory(text, "bad", "Intro\n\n## Heading\n"); err == nil {
+		t.Fatal("a level-2 heading outside a code fence was accepted")
+	}
+}

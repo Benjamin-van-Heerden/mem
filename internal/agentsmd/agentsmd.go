@@ -61,7 +61,9 @@ var (
 // Write writes the guide into the project at root, reporting whether the file changed.
 func (g Guide) Write(root string) (bool, error) {
 	path := filepath.Join(root, filepath.FromSlash(g.Path))
-	if current, err := os.ReadFile(path); err == nil && string(current) == g.content {
+	// A checkout with CRLF line endings (core.autocrlf) holds the same guide: rewriting it would change nothing
+	// that Git can commit.
+	if current, err := os.ReadFile(path); err == nil && strings.ReplaceAll(string(current), "\r\n", "\n") == g.content {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -213,8 +215,11 @@ func Memories(text string) ([]Memory, error) {
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(text[start:end], memoriesOpen), memoriesClose)
 	var memories []Memory
+	fenced := false
 	for _, line := range strings.Split(inner, "\n") {
-		if name, ok := strings.CutPrefix(line, "## "); ok {
+		fenced = fenced != isFence(line)
+		// Inside a code fence a line that starts with "## " is part of the example, not the next memory.
+		if name, ok := strings.CutPrefix(line, "## "); ok && !fenced {
 			memories = append(memories, Memory{Name: strings.TrimSpace(name)})
 			continue
 		}
@@ -228,6 +233,11 @@ func Memories(text string) ([]Memory, error) {
 	return memories, nil
 }
 
+// isFence reports whether line opens or closes a Markdown code fence.
+func isFence(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "```")
+}
+
 func SetMemory(text, name, body string) (string, error) {
 	if !memoryName.MatchString(name) {
 		return text, fmt.Errorf("memory name %q must be lowercase letters, digits, hyphens or underscores", name)
@@ -236,8 +246,10 @@ func SetMemory(text, name, body string) (string, error) {
 	if body == "" {
 		return text, errors.New("memory content is empty")
 	}
+	fenced := false
 	for _, line := range strings.Split(body, "\n") {
-		if strings.HasPrefix(line, "## ") || strings.Contains(line, memoriesOpen) || strings.Contains(line, memoriesClose) {
+		fenced = fenced != isFence(line)
+		if strings.HasPrefix(line, "## ") && !fenced || strings.Contains(line, memoriesOpen) || strings.Contains(line, memoriesClose) {
 			return text, errors.New("memory content must not contain level-2 headings or memories tags; use ### for sub-headings")
 		}
 		// A second block tag on a line of its own makes AGENTS.md unreadable to every later onboard.

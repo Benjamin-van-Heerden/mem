@@ -73,6 +73,16 @@ func (a *app) initCommand() *cobra.Command {
 					return err
 				}
 			}
+			// What can refuse the project is checked before a branch is created or pushed. The files are read again
+			// once the checkout is on the development branch, which may hold other versions of them.
+			if current, err := os.ReadFile(filepath.Join(root, "AGENTS.md")); err == nil {
+				if _, err := agentsmd.Install(string(current), buildinfo.Version, instructionKind(config)); err != nil {
+					return fmt.Errorf("%w. Fix AGENTS.md, then run `mem init` again; nothing was changed", err)
+				}
+			}
+			if err := agenthooks.Check(root); err != nil {
+				return fmt.Errorf("%w. Fix the file, then run `mem init` again; nothing was changed", err)
+			}
 			ensure := ensureBranches
 			if config.Git.SingleBranch {
 				ensure = ensureSingleBranch

@@ -122,7 +122,9 @@ func PrePush(ctx context.Context, p project.Project, remote, url string, refs io
 // sameRepository reports whether url is where the project's remote pushes to, so that the same repository reached
 // by its URL or under a second remote name is guarded too.
 func sameRepository(ctx context.Context, p project.Project, url string) bool {
-	clean := func(u string) string { return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git") }
+	clean := func(u string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(u), "/"), ".git")
+	}
 	guarded, err := git.Run(ctx, p.Root, "remote", "get-url", "--push", p.Config.Git.Remote)
 	return err == nil && url != "" && clean(url) == clean(guarded)
 }

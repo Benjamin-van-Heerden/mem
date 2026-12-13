@@ -23,39 +23,51 @@ type memEntry struct {
 // disabled ones. It keeps every other key, event and entry in order and writes only on change. A missing file starts
 // from fresh, and is not created when no entry is enabled.
 func syncFile(root, rel, fresh string, entries []memEntry) (bool, error) {
+	updated, err := render(root, rel, fresh, entries)
+	if updated == nil || err != nil {
+		return false, err
+	}
 	path := filepath.Join(root, rel)
-	data, err := os.ReadFile(path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(path, updated, 0o644)
+}
+
+// render returns what syncFile would write to the file at rel, or nil when it would leave the file as it is.
+func render(root, rel, fresh string, entries []memEntry) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(root, rel))
 	if errors.Is(err, os.ErrNotExist) {
 		wanted := false
 		for _, e := range entries {
 			wanted = wanted || e.enabled
 		}
 		if !wanted {
-			return false, nil
+			return nil, nil
 		}
 		data = []byte(fresh)
 	} else if err != nil {
-		return false, err
+		return nil, err
 	}
 	var file object
 	if err := json.Unmarshal(data, &file); err != nil {
-		return false, fmt.Errorf("%s is not a JSON object: %w", rel, err)
+		return nil, fmt.Errorf("%s is not a JSON object: %w", rel, err)
 	}
 	var hooks object
 	if raw, ok := file.get("hooks"); ok {
 		if err := json.Unmarshal(raw, &hooks); err != nil {
-			return false, fmt.Errorf("%s: hooks is not an object: %w", rel, err)
+			return nil, fmt.Errorf("%s: hooks is not an object: %w", rel, err)
 		}
 	}
 	for _, e := range entries {
 		if err := syncEntry(&hooks, rel, e); err != nil {
-			return false, err
+			return nil, err
 		}
 	}
 	if len(hooks) > 0 {
 		encoded, err := marshal(hooks)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		file.set("hooks", encoded)
 	} else {
@@ -64,15 +76,12 @@ func syncFile(root, rel, fresh string, entries []memEntry) (bool, error) {
 
 	updated, err := indent(file)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if current, err := indent(json.RawMessage(data)); err == nil && bytes.Equal(current, updated) {
-		return false, nil
+		return nil, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(path, updated, 0o644)
+	return updated, nil
 }
 
 // syncEntry puts e's entry in place of mem's existing one in its event's list, or appends it, or removes it. What an

@@ -41,10 +41,32 @@ type ClaudeHooks struct {
 // the UserPromptSubmit work-log nudge. It keeps every other setting and its order, writes only when mem's entries
 // change and reports whether it did.
 func SyncClaude(root string, want ClaudeHooks) (bool, error) {
-	return syncFile(root, ClaudeSettingsPath, "{}", []memEntry{
+	return syncFile(root, ClaudeSettingsPath, "{}", claudeEntries(want))
+}
+
+func claudeEntries(want ClaudeHooks) []memEntry {
+	return []memEntry{
 		{"SessionStart", compactEntry, commandEntry("mem hook compact"), want.Compact},
 		{"UserPromptSubmit", promptEntry, commandEntry("mem hook prompt"), want.Prompt},
-	})
+	}
+}
+
+// Check reports the first agent hook file at root that mem could not add its entries to, such as a settings file
+// that is not valid JSON, without changing anything. `mem init` asks before it creates branches and pushes.
+func Check(root string) error {
+	for _, f := range []struct {
+		rel, fresh string
+		entries    []memEntry
+	}{
+		{ClaudeSettingsPath, "{}", claudeEntries(ClaudeHooks{Compact: true, Prompt: true})},
+		{CursorHooksPath, cursorFresh, cursorEntries(true)},
+		{CodexHooksPath, "{}", codexEntries(CodexHooks{Compact: true, Prompt: true})},
+	} {
+		if _, err := render(root, f.rel, f.fresh, f.entries); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // commandEntry recognises mem's matcher group by a command in its nested hooks list, in Claude Code's and Codex's

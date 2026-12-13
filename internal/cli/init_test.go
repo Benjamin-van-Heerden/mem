@@ -163,3 +163,34 @@ func TestInitCommitsAndPushesItsSetupExceptFilesWithEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestInitRefusesAProjectItCannotSetUpBeforeCreatingBranches(t *testing.T) {
+	t.Parallel()
+	for name, file := range map[string][2]string{
+		"settings that are not JSON":       {".claude/settings.json", "{ not json"},
+		"a mem block that is never closed": {"AGENTS.md", "# Notes\n\n<mem>\nold instructions\n"},
+	} {
+		base := t.TempDir()
+		remote := filepath.Join(base, "remote.git")
+		run(t, base, "init", "--quiet", "--bare", "-b", "main", remote)
+		mine := filepath.Join(base, "mine")
+		run(t, base, "clone", "--quiet", remote, mine)
+		run(t, mine, "config", "user.name", "Test User")
+		run(t, mine, "config", "user.email", "test@example.com")
+		writeFile(t, mine, file[0], file[1])
+		run(t, mine, "add", "--all")
+		run(t, mine, "commit", "--quiet", "-m", "Project")
+		run(t, mine, "push", "--quiet", "origin", "HEAD:main")
+
+		err := memErr(t, mine, "init", "--protect=false", "--no-template")
+		if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+			t.Fatalf("%s: init = %v", name, err)
+		}
+		if branches := run(t, remote, "branch", "--format=%(refname:short)"); branches != "main" {
+			t.Fatalf("%s: the refused init pushed branches: %s", name, branches)
+		}
+		if branch := run(t, mine, "branch", "--show-current"); branch != "main" || run(t, mine, "status", "--porcelain") != "" {
+			t.Fatalf("%s: the refused init left the checkout on %s with changes", name, branch)
+		}
+	}
+}

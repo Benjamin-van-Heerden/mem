@@ -3,8 +3,11 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Benjamin-van-Heerden/mem/internal/buildinfo"
 )
 
 func TestOnboardShowsMemoriesAndSkillsThatArriveDuringTheSync(t *testing.T) {
@@ -352,5 +355,63 @@ func TestOfflineOnboardCommitsItsUpdatesWithoutPushing(t *testing.T) {
 	}
 	if err := memErr(t, mine, "memory", "set", "tags", "Wrap rules like this:\n</mem>\nand so on."); err == nil || !strings.Contains(err.Error(), "on a line of its own") {
 		t.Fatalf("a memory that would close mem's block: %v", err)
+	}
+}
+
+func TestOnboardLeavesACRLFCheckoutAloneAndRestoresAMissingAGENTS(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	// Git for Windows checks text out with CRLF line endings by default.
+	run(t, mine, "config", "core.autocrlf", "true")
+	for _, file := range []string{"AGENTS.md", ".mem/README.md", ".mem/install.md"} {
+		os.Remove(filepath.Join(mine, file))
+		run(t, mine, "checkout", "--", file)
+	}
+	if data, _ := os.ReadFile(filepath.Join(mine, "AGENTS.md")); !strings.Contains(string(data), "\r\n") || run(t, mine, "status", "--porcelain") != "" {
+		t.Fatal("the checkout does not have CRLF line endings that Git takes as unchanged")
+	}
+	out := mem(t, mine, "onboard")
+	if strings.Contains(out, "Refreshed the mem instructions") || strings.Contains(out, "Updated .mem/") || strings.Contains(out, "could not commit") {
+		t.Fatalf("onboard rewrote files that only differ in line endings:\n%s", out)
+	}
+	if data, _ := os.ReadFile(filepath.Join(mine, ".mem/README.md")); !strings.Contains(string(data), "\r\n") {
+		t.Fatal("onboard rewrote the guide of a CRLF checkout")
+	}
+
+	os.Remove(filepath.Join(mine, "AGENTS.md"))
+	out = mem(t, mine, "onboard")
+	if !strings.Contains(out, "⚠️ AGENTS.md was missing from the working tree, so mem restored it from the last commit.") || !strings.Contains(out, "AGENT INSTRUCTION") {
+		t.Fatalf("onboard without AGENTS.md:\n%s", out)
+	}
+	if status := run(t, mine, "status", "--porcelain"); status != "" {
+		t.Fatalf("the restored AGENTS.md differs from the committed one:\n%s", status)
+	}
+}
+
+func TestOnboardLeavesGuidesAndHookEntriesOfANewerMemAlone(t *testing.T) {
+	// Not parallel: versions are compared only for a released mem, so this sets the version for a moment.
+	version := buildinfo.Version
+	buildinfo.Version = "v0.8.0"
+	t.Cleanup(func() { buildinfo.Version = version })
+	mine, _ := sharedProject(t)
+	// A teammate's newer mem wrote the block, a guide and a hook entry this version does not know.
+	agents, _ := os.ReadFile(filepath.Join(mine, "AGENTS.md"))
+	stamped := regexp.MustCompile(`Managed by mem \S+\.`).ReplaceAllString(string(agents), "Managed by mem v999.0.0.")
+	if stamped == string(agents) {
+		t.Fatal("no version stamp found in AGENTS.md")
+	}
+	writeFile(t, mine, "AGENTS.md", stamped)
+	writeFile(t, mine, ".mem/README.md", "# The newer guide\n")
+	writeFile(t, mine, ".claude/settings.json", `{"hooks": {"SessionStart": [{"matcher": "compact", "hooks": [{"type": "command", "command": "mem hook compact --newer-flag"}]}]}}`+"\n")
+	run(t, mine, "commit", "--quiet", "-am", "Update mem project files")
+	run(t, mine, "push", "--quiet")
+
+	// Offline, so that a released version does not look for an update of itself.
+	out := mem(t, mine, "onboard", "--offline")
+	if !strings.Contains(out, "newer than this mem") {
+		t.Fatalf("onboard output:\n%s", out)
+	}
+	if status := run(t, mine, "status", "--porcelain"); status != "" || run(t, mine, "log", "-1", "--format=%s") != "Update mem project files" {
+		t.Fatalf("an older mem put its own guides or hook entries back:\n%s", status)
 	}
 }

@@ -36,8 +36,12 @@ type CodexHooks struct {
 // UserPromptSubmit work-log nudge, whose plain stdout Codex adds to the model's context as it does Claude Code's. It
 // keeps every other key, event and entry, writes only when mem's entries change and reports whether it did.
 func SyncCodex(root string, want CodexHooks) (bool, error) {
-	return syncFile(root, CodexHooksPath, "{}", []memEntry{
+	return syncFile(root, CodexHooksPath, "{}", codexEntries(want))
+}
+
+func codexEntries(want CodexHooks) []memEntry {
+	return []memEntry{
 		{"SessionStart", codexCompactEntry, commandEntry("mem hook compact"), want.Compact},
 		{"UserPromptSubmit", codexPromptEntry, commandEntry("mem hook prompt"), want.Prompt},
-	})
+	}
 }

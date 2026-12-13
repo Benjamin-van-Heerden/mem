@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,9 +39,18 @@ func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) 
 	}
 
 	text, err := readAgents(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		var line string
+		if text, line, err = restoreAgents(ctx, p); err == nil {
+			lines = append(lines, line)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
+	// A checkout with CRLF line endings (core.autocrlf) is compared as Git stores it; otherwise every clone's first
+	// onboard would rewrite the file and find nothing to commit.
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	refreshed, newer, err := agentsmd.Refresh(text, buildinfo.Version, instructionKind(p.Config))
 	if err != nil {
 		return nil, err
@@ -60,6 +71,11 @@ func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) 
 		}
 	}
 	for _, g := range agentsmd.Guides {
+		if newer != "" {
+			// The teammate's newer mem wrote the guides and hook entries too; putting this version's back would
+			// have the two machines undo each other at every onboard.
+			break
+		}
 		status, _ := git.Run(ctx, p.Root, "status", "--porcelain", "--", g.Path)
 		switch changed, err := g.Write(p.Root); {
 		case err != nil:
@@ -109,6 +125,9 @@ func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) 
 		{agenthooks.CursorHooksPath, "Cursor", cursorHookLine(cursorStop), func() (bool, error) { return agenthooks.SyncCursor(p.Root, cursorStop) }},
 		{agenthooks.CodexHooksPath, "Codex", codexHooksLine(codexWant), func() (bool, error) { return agenthooks.SyncCodex(p.Root, codexWant) }},
 	} {
+		if newer != "" {
+			break
+		}
 		status, _ := git.Run(ctx, p.Root, "status", "--porcelain", "--", h.path)
 		switch changed, err := h.sync(); {
 		case err != nil:
@@ -150,6 +169,20 @@ func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) 
 		lines = append(lines, publish(ctx, p, online, checkpoint.ProjectFilesCommit, publishPaths...))
 	}
 	return lines, nil
+}
+
+// restoreAgents brings back an AGENTS.md that is missing from the working tree, without which onboard could print no
+// context at all: the committed file where Git has one, else a new one with mem's instructions.
+func restoreAgents(ctx context.Context, p project.Project) (text, line string, err error) {
+	if _, err := git.Run(ctx, p.Root, "checkout", "HEAD", "--", "AGENTS.md"); err == nil {
+		text, err := readAgents(p)
+		return text, "⚠️ AGENTS.md was missing from the working tree, so mem restored it from the last commit. Tell the user.", err
+	}
+	text, err = agentsmd.Install("", buildinfo.Version, instructionKind(p.Config))
+	if err != nil {
+		return "", "", err
+	}
+	return text, "⚠️ AGENTS.md was missing and Git no longer has it, so mem wrote a new one with its instructions. The project's memories and own notes were in the old file: find them with `git log --oneline -- AGENTS.md`. Tell the user; commit the new file once they are back.", writeAgents(p, text)
 }
 
 var templatePaths = []string{"AGENTS.md", ".agents/skills", ".claude/skills", ".mem/docs", templates.LockPath, ".mem/config.toml"}
