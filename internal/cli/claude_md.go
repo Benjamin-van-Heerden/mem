@@ -38,7 +38,7 @@ func agentsIsAFile(root string) error {
 	if err != nil {
 		return nil
 	}
-	return fmt.Errorf("AGENTS.md is a link to %s. mem keeps its instructions and the project's memories in AGENTS.md itself, and Claude Code reads AGENTS.md too, so make it the regular file: run `git mv -f %s AGENTS.md`, commit that, then run `mem init` again", target, target)
+	return fmt.Errorf("AGENTS.md is a link to %s. mem keeps its instructions and the project's memories in AGENTS.md itself, and Claude Code reads AGENTS.md too, so make it the regular file: remove the link and rename %s to AGENTS.md (`git rm -f AGENTS.md`, then `git mv %s AGENTS.md`), commit that, then run `mem init` again", target, target, target)
 }
 
 const claudeLinkRemoved = "Removed CLAUDE.md, a link to AGENTS.md: Claude Code reads AGENTS.md itself."

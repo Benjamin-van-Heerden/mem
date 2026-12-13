@@ -227,7 +227,7 @@ func TestInitRefusesAnAGENTSLinkAndWorksOnceItIsTheRegularFile(t *testing.T) {
 	run(t, repo, "commit", "--quiet", "-m", "Instructions")
 
 	err := memErr(t, repo, "init", "--protect=false", "--no-template")
-	if err == nil || !strings.Contains(err.Error(), "git mv -f CLAUDE.md AGENTS.md") {
+	if err == nil || !strings.Contains(err.Error(), "`git rm -f AGENTS.md`, then `git mv CLAUDE.md AGENTS.md`") {
 		t.Fatalf("init with a linked AGENTS.md: %v", err)
 	}
 	if status := run(t, repo, "status", "--porcelain"); status != "" {
@@ -237,7 +237,8 @@ func TestInitRefusesAnAGENTSLinkAndWorksOnceItIsTheRegularFile(t *testing.T) {
 		t.Fatalf("the refused init wrote through the link:\n%s", notes)
 	}
 
-	run(t, repo, "mv", "-f", "CLAUDE.md", "AGENTS.md")
+	run(t, repo, "rm", "--quiet", "-f", "AGENTS.md")
+	run(t, repo, "mv", "CLAUDE.md", "AGENTS.md")
 	run(t, repo, "commit", "--quiet", "-m", "Make AGENTS.md the file")
 	mem(t, repo, "init", "--protect=false", "--no-template")
 	if agents := run(t, repo, "show", "HEAD:AGENTS.md"); !strings.Contains(agents, "# Notes") || !strings.Contains(agents, "<mem>") {

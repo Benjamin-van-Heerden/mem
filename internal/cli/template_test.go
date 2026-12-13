@@ -365,7 +365,8 @@ func TestPromoteSendsOnlyTheItemAndLeavesNothingUnpublishedInTheClone(t *testing
 	}
 	os.Remove(hooks)
 	other := templateProject(t, base, "other", library)
-	if skill, _ := os.ReadFile(filepath.Join(other, ".agents/skills/deploy/SKILL.md")); string(skill) != "deploy, improved\n" || libraryTip() != before {
+	// Git for Windows checks the library out with CRLF line endings.
+	if skill, _ := os.ReadFile(filepath.Join(other, ".agents/skills/deploy/SKILL.md")); strings.ReplaceAll(string(skill), "\r", "") != "deploy, improved\n" || libraryTip() != before {
 		t.Fatalf("an unpublished draft reached another project: %q", skill)
 	}
 
