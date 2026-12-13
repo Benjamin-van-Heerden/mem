@@ -44,6 +44,9 @@ func (a *app) initCommand() *cobra.Command {
 			if _, err := os.Stat(project.ConfigPath(root)); err == nil {
 				return errors.New("this repository already has .mem/config.toml")
 			}
+			if err := agentsIsAFile(root); err != nil {
+				return err
+			}
 			if config.Name == "" {
 				config.Name = filepath.Base(root)
 			}

@@ -210,6 +210,38 @@ func TestInitRemovesACLAUDELinkButKeepsItsOwnFile(t *testing.T) {
 	}
 }
 
+func TestInitRefusesAnAGENTSLinkAndWorksOnceItIsTheRegularFile(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	run(t, base, "init", "--quiet", "-b", "main", repo)
+	writeFile(t, repo, "CLAUDE.md", "# Notes\n")
+	if err := os.Symlink("CLAUDE.md", filepath.Join(repo, "AGENTS.md")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	commit(t, repo, "README.md")
+	run(t, repo, "add", "--all")
+	run(t, repo, "commit", "--quiet", "-m", "Instructions")
+
+	err := memErr(t, repo, "init", "--protect=false", "--no-template")
+	if err == nil || !strings.Contains(err.Error(), "git mv -f CLAUDE.md AGENTS.md") {
+		t.Fatalf("init with a linked AGENTS.md: %v", err)
+	}
+	if status := run(t, repo, "status", "--porcelain"); status != "" {
+		t.Fatalf("the refused init changed the repository:\n%s", status)
+	}
+	if notes, _ := os.ReadFile(filepath.Join(repo, "CLAUDE.md")); string(notes) != "# Notes\n" {
+		t.Fatalf("the refused init wrote through the link:\n%s", notes)
+	}
+
+	run(t, repo, "mv", "-f", "CLAUDE.md", "AGENTS.md")
+	run(t, repo, "commit", "--quiet", "-m", "Make AGENTS.md the file")
+	mem(t, repo, "init", "--protect=false", "--no-template")
+	if agents := run(t, repo, "show", "HEAD:AGENTS.md"); !strings.Contains(agents, "# Notes") || !strings.Contains(agents, "<mem>") {
+		t.Fatalf("the committed AGENTS.md:\n%s", agents)
+	}
+}
+
 func TestOnboardDeletesTheOldHarnessCLAUDECopyAndFlagsItsOwnFile(t *testing.T) {
 	t.Parallel()
 	harnessCopy := "# Project\n\n<core_instructions>\nRun harness/main.py onboard.\n</core_instructions>\n"

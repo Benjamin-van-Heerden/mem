@@ -22,6 +22,10 @@ import (
 // The schema upgrade can change the config, so it updates the caller's project.
 func applyUpdates(ctx context.Context, upgrading *project.Project, online bool) ([]string, error) {
 	var lines, publishPaths []string
+	// Read before the upgrade, which may write the config without them.
+	if warning := unknownSettings(*upgrading); warning != "" {
+		lines = append(lines, warning)
+	}
 	applied, changed, err := project.Upgrade(upgrading)
 	if err != nil {
 		return nil, err

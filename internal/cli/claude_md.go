@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,6 +28,17 @@ func removeClaudeLink(root string) (bool, error) {
 		return false, nil
 	}
 	return true, os.Remove(path)
+}
+
+// agentsIsAFile refuses a project whose AGENTS.md is a link, as in a repository that keeps its instructions in
+// CLAUDE.md. Writing through the link would put mem's instructions in the other file, which the setup commit does
+// not include, so teammates would get a project without them.
+func agentsIsAFile(root string) error {
+	target, err := os.Readlink(filepath.Join(root, "AGENTS.md"))
+	if err != nil {
+		return nil
+	}
+	return fmt.Errorf("AGENTS.md is a link to %s. mem keeps its instructions and the project's memories in AGENTS.md itself, and Claude Code reads AGENTS.md too, so make it the regular file: run `git mv -f %s AGENTS.md`, commit that, then run `mem init` again", target, target)
 }
 
 const claudeLinkRemoved = "Removed CLAUDE.md, a link to AGENTS.md: Claude Code reads AGENTS.md itself."

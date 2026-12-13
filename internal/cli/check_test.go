@@ -111,3 +111,26 @@ func TestPromotionRefusesChecksThatWouldNotTestThePromotedCommit(t *testing.T) {
 		t.Fatalf("deploy from a clean, current checkout:\n%s", out)
 	}
 }
+
+func TestAMisspeltSettingIsFlaggedBeforeTheChecksAndAtOnboard(t *testing.T) {
+	t.Parallel()
+	mine, _ := sharedProject(t)
+	config := filepath.Join(mine, ".mem", "config.toml")
+	data, _ := os.ReadFile(config)
+	os.WriteFile(config, append(data, []byte("\n[check]\ncommands = ['false']\n\n[structure]\nignroe = ['dist']\n")...), 0o644)
+	run(t, mine, "commit", "--quiet", "-am", "Project checks, misspelt")
+	run(t, mine, "push", "--quiet")
+
+	const warning = "⚠️ .mem/config.toml has settings mem does not know: check, structure.ignroe."
+	if out := mem(t, mine, "check"); !strings.Contains(out, warning) {
+		t.Fatalf("check output:\n%s", out)
+	}
+	if out := mem(t, mine, "onboard"); !strings.Contains(out, warning) {
+		t.Fatalf("onboard output:\n%s", out)
+	}
+	// With checks set, a promotion's checks still say what else is not read.
+	checksConfig(t, mine, `['true']`)
+	if out := mem(t, mine, "promote", "staging"); !strings.Contains(out, warning) || !strings.Contains(out, "✔ true") {
+		t.Fatalf("promote output:\n%s", out)
+	}
+}

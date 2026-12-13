@@ -90,7 +90,7 @@ exclude = ["skill:old-guide"] # items you deleted; written by mem
 # stop_hook = false         # leave out the work-log follow-up at the end of a turn
 ```
 
-Only `schema`, `name`, `description` and `[git]` are written by `init`; every other table is optional. A pattern without a slash matches file names anywhere, and one with a slash matches whole paths, with `**` for any depth. Changes to the config are ordinary commits: commit them so every checkout shares them.
+Only `schema`, `name`, `description` and `[git]` are written by `init`; every other table is optional. A pattern without a slash matches file names anywhere, and one with a slash matches whole paths, with `**` for any depth. Changes to the config are ordinary commits: commit them so every checkout shares them. mem writes this file itself, for example when it upgrades the project format or syncs template items, and keeps only the settings it knows, without comments. A table or key it does not know, such as `[check]` written for `[checks]`, has no effect: onboard, `mem check` and the checks of a release flag it with ⚠️.
 
 ## Onboard
 
@@ -253,7 +253,7 @@ The agent keeps the servers its current work still needs without mentioning them
 
 ## Hooks
 
-**Agent hooks** put mem's state in front of the agent at the right moments. `init` and onboard keep mem's entries in each file and leave the rest alone:
+**Agent hooks** put mem's state in front of the agent at the right moments. `init` and onboard keep mem's entries in each file and leave the rest alone. mem's entry is always written as mem defines it; hooks of your own run beside it, and one you put in the same group as mem's command is moved to a group of its own with the same matcher:
 
 - In **Claude Code** (`.claude/settings.json`), `mem hook compact` runs after compaction. It catches up with the remote like `mem sync` and prints a short digest of the active work, naming your finished specs that are still open. `mem hook prompt` runs with each user message and prints the work-log nudge when one is called for. It also reminds the agent to complete your finished specs: once for each set of them, and again after a day while they stay open (`.mem/local/queue_nudge` remembers what it last said).
 - **Codex** (`.codex/hooks.json`) runs the same two hooks, but only in a trusted project, and only after each user has approved them in `/hooks`, in every checkout.

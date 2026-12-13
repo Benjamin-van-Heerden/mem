@@ -27,7 +27,7 @@ func SyncCursor(root string, stop bool) (bool, error) {
 	return syncFile(root, CursorHooksPath, `{"version": 1}`, []memEntry{{"stop", stopEntry, isCursorEntry, stop}})
 }
 
-func isCursorEntry(raw json.RawMessage) bool {
+func isCursorEntry(raw json.RawMessage) (bool, json.RawMessage) {
 	var e cursorEntry
-	return json.Unmarshal(raw, &e) == nil && strings.Contains(e.Command, StopCommand)
+	return json.Unmarshal(raw, &e) == nil && strings.Contains(e.Command, StopCommand), nil
 }

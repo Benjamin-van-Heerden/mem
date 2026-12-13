@@ -10,11 +10,12 @@ import (
 )
 
 // memEntry is one of mem's entries in an agent's hook file: the event list it belongs to, the entry, how to recognise
-// it among other entries and whether the project wants it.
+// it among other entries and whether the project wants it. mine also returns what an entry holds besides mem's part,
+// such as the user's own handlers in the same matcher group, or nil when it holds nothing else.
 type memEntry struct {
 	event   string
 	entry   any
-	mine    func(json.RawMessage) bool
+	mine    func(json.RawMessage) (bool, json.RawMessage)
 	enabled bool
 }
 
@@ -74,7 +75,8 @@ func syncFile(root, rel, fresh string, entries []memEntry) (bool, error) {
 	return true, os.WriteFile(path, updated, 0o644)
 }
 
-// syncEntry puts e's entry in place of mem's existing one in its event's list, or appends it, or removes it.
+// syncEntry puts e's entry in place of mem's existing one in its event's list, or appends it, or removes it. What an
+// entry held besides mem's part stays, as an entry of its own right after.
 func syncEntry(hooks *object, rel string, e memEntry) error {
 	var entries []json.RawMessage
 	if raw, ok := hooks.get(e.event); ok {
@@ -89,13 +91,17 @@ func syncEntry(hooks *object, rel string, e memEntry) error {
 	var kept []json.RawMessage
 	placed := false
 	for _, raw := range entries {
-		if !e.mine(raw) {
+		mine, others := e.mine(raw)
+		if !mine {
 			kept = append(kept, raw)
 			continue
 		}
 		if e.enabled && !placed {
 			kept = append(kept, want)
 			placed = true
+		}
+		if others != nil {
+			kept = append(kept, others)
 		}
 	}
 	if e.enabled && !placed {

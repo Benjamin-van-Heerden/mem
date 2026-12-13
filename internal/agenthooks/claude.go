@@ -47,20 +47,39 @@ func SyncClaude(root string, want ClaudeHooks) (bool, error) {
 	})
 }
 
-// commandEntry recognises mem's entry by a command in its nested hooks list, in Claude Code's and Codex's files.
-func commandEntry(marker string) func(json.RawMessage) bool {
-	return func(raw json.RawMessage) bool { return isEntry(raw, marker) }
-}
-
-func isEntry(raw json.RawMessage, marker string) bool {
-	var e hookEntry
-	if json.Unmarshal(raw, &e) != nil {
-		return false
-	}
-	for _, h := range e.Hooks {
-		if strings.Contains(h.Command, marker) {
-			return true
+// commandEntry recognises mem's matcher group by a command in its nested hooks list, in Claude Code's and Codex's
+// files. A group that holds other handlers too is returned without mem's, so that they are kept.
+func commandEntry(marker string) func(json.RawMessage) (bool, json.RawMessage) {
+	return func(raw json.RawMessage) (bool, json.RawMessage) {
+		var group object
+		var handlers, others []json.RawMessage
+		if json.Unmarshal(raw, &group) != nil {
+			return false, nil
 		}
+		if list, _ := group.get("hooks"); json.Unmarshal(list, &handlers) != nil {
+			return false, nil
+		}
+		for _, raw := range handlers {
+			var h hookCommand
+			if json.Unmarshal(raw, &h) != nil || !strings.Contains(h.Command, marker) {
+				others = append(others, raw)
+			}
+		}
+		if len(others) == len(handlers) {
+			return false, nil
+		}
+		if len(others) == 0 {
+			return true, nil
+		}
+		list, err := marshal(others)
+		if err != nil {
+			return true, nil
+		}
+		group.set("hooks", list)
+		rest, err := marshal(group)
+		if err != nil {
+			return true, nil
+		}
+		return true, rest
 	}
-	return false
 }

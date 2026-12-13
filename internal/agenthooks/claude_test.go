@@ -109,3 +109,60 @@ func TestSyncClaudeOptOutDoesNotCreateSettings(t *testing.T) {
 		t.Fatal("opting out created .claude/settings.json")
 	}
 }
+
+func TestSyncClaudeKeepsOtherHandlersInTheGroupThatHoldsMemsCommand(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ClaudeSettingsPath)
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"hooks": {"SessionStart": [{"matcher": "compact", "hooks": [
+		{"type": "command", "command": "./scripts/own-before.sh"},
+		{"type": "command", "command": "mem hook compact", "timeout": 5},
+		{"type": "command", "command": "./scripts/own-after.sh"}
+	]}]}}`), 0o644)
+	if changed, err := SyncClaude(root, ClaudeHooks{Compact: true}); err != nil || !changed {
+		t.Fatalf("changed = %v, %v", changed, err)
+	}
+	want := `{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v mem >/dev/null 2>&1 && mem hook compact || true",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/own-before.sh"
+          },
+          {
+            "type": "command",
+            "command": "./scripts/own-after.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+	if got := settings(t, root); got != want {
+		t.Fatalf("settings:\n%s", got)
+	}
+	if changed, err := SyncClaude(root, ClaudeHooks{Compact: true}); err != nil || changed {
+		t.Fatalf("a second sync changed the file: %v, %v", changed, err)
+	}
+	// Turning mem's hook off leaves the other handlers where they are.
+	if _, err := SyncClaude(root, ClaudeHooks{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := settings(t, root); strings.Contains(got, "mem hook") || !strings.Contains(got, "own-before.sh") || !strings.Contains(got, "own-after.sh") {
+		t.Fatalf("settings after turning the hook off:\n%s", got)
+	}
+}

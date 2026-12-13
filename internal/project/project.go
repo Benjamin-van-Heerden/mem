@@ -1,12 +1,14 @@
 package project
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Benjamin-van-Heerden/mem/internal/git"
@@ -236,6 +238,28 @@ func ParseConfig(data []byte) (Config, error) {
 		return Config{}, fmt.Errorf("invalid .mem/config.toml: %w", err)
 	}
 	return config, nil
+}
+
+// UnknownSettings lists the tables and keys in the project's config that mem has no setting for, such as [check]
+// written for [checks]. mem reads the file without them and leaves them out when it next writes it, so a typo would
+// otherwise turn a setting off without a word.
+func UnknownSettings(root string) []string {
+	data, err := os.ReadFile(ConfigPath(root))
+	if err != nil {
+		return nil
+	}
+	var config Config
+	var unknown *toml.StrictMissingError
+	if !errors.As(toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&config), &unknown) {
+		return nil
+	}
+	var keys []string
+	for _, e := range unknown.Errors {
+		if key := strings.Join(e.Key(), "."); !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // Folder reports whether this is a folder project.

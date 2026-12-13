@@ -29,6 +29,9 @@ func (a *app) checkCommand() *cobra.Command {
 			if len(p.Config.Checks.Commands) == 0 {
 				output.Section(out, "✅ CHECKS")
 				fmt.Fprintln(out, "No checks are set for this project.")
+				if warning := unknownSettings(p); warning != "" {
+					fmt.Fprintln(out, warning)
+				}
 				output.Instruction(out,
 					"Add the project's linter, type checker and tests to .mem/config.toml, then run `mem check` again:",
 					"",
@@ -83,9 +86,22 @@ func shortCommit(commit string) string {
 	return commit
 }
 
+// unknownSettings is the warning for settings in .mem/config.toml that mem does not read, or "".
+func unknownSettings(p project.Project) string {
+	keys := project.UnknownSettings(p.Root)
+	if len(keys) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("⚠️ .mem/config.toml has settings mem does not know: %s. They have no effect, and mem leaves them out the next time it writes the file. Tell the user; check each for a misspelt table or key against .mem/README.md.", strings.Join(keys, ", "))
+}
+
 // runChecks runs the project's checks and prints a line for each; retry says what to run again once a failure is fixed.
 // A project without any passes.
 func runChecks(ctx context.Context, out io.Writer, p project.Project, retry string) error {
+	// A misspelt [checks] table would otherwise let a promotion through unchecked.
+	if warning := unknownSettings(p); warning != "" {
+		fmt.Fprintln(out, warning)
+	}
 	commands := p.Config.Checks.Commands
 	if len(commands) == 0 {
 		return nil
