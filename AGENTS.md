@@ -1,5 +1,5 @@
 <mem>
-<!-- Managed by mem v0.20.0. Edits inside this block are replaced on onboard. -->
+<!-- Managed by mem v0.21.0. Edits inside this block are replaced on onboard. -->
 
 # Working With mem
 
@@ -50,7 +50,7 @@ Ordinary coding needs none of these. Use them when the user asks for planned wor
 - `mem todo list`, `mem todo show <todo>`: see open todos.
 - `mem todo delete <todo>`: once it is done or no longer relevant; commit the removal with the work.
 
-Specs and todos must not pile up. Onboard and `mem log new` raise those that have stood still for 14 days, and finished specs, under 🧹 QUEUE: settle each as their output says. Re-confirm a todo that is still needed with `mem todo priority <todo> <priority>`; one left unreviewed climbs in priority.
+Specs and todos must not pile up. Onboard and `mem log new` raise those that have stood still for 14 days, and finished specs (every task done, `mem spec complete` not yet run), under 🧹 QUEUE: settle each as their output says. Re-confirm a todo that is still needed with `mem todo priority <todo> <priority>`; one left unreviewed climbs in priority.
 
 ## Work Logs
 
@@ -90,7 +90,7 @@ Nothing deploys from the development branch. Releases move the staging and produ
 - Preserve changes you did not make and incorporate them into your understanding.
 - Keep local artifacts, secrets and generated files out of the working tree or in `.gitignore`.
 - When the user asks you to stop, stop immediately and wait for instructions.
-- Stop the dev servers you start once the work no longer needs them. Onboard, log points and releases list the project's running servers under 🖥️ DEV SERVERS: stop others only as their output says, and only with the user's agreement where it asks for it.
+- Stop the dev servers you start once the work no longer needs them, by ending the process you started. Onboard, `mem log new` and releases list the project's running servers under 🖥️ DEV SERVERS with the command that stops each: stop others only as their output says, and only with the user's agreement where it asks for it.
 - Keep commit messages descriptive, without agent names or co-authorship attribution.
 
 ---
